@@ -29,7 +29,8 @@ import {
   UilAngleDown,
   UilGift,
   UilUsersAlt,
-  UilInfoCircle
+  UilInfoCircle,
+  UilBedDouble
 } from '@/icons';
 import { QRCodeCanvas } from 'qrcode.react';
 import { locations } from '../data/locations';
@@ -41,7 +42,7 @@ import { collection, addDoc, serverTimestamp, onSnapshot, query, where, doc, upd
 import { accommodations, type PromoPackage } from '../data/accommodations';
 import { rentalVehicles, rentalMerchants, getMerchantByVehicle } from '../data/rentals';
 import { checkAvailability, checkRoomAvailability } from '../lib/capacityService';
-import { dayKey, pickFreeRoomNumber, loadOccupancy, writeOccupancy } from '../lib/roomAssignment';
+import { dayKey, pickFreeRoomNumber, pickFreeRoomNumbers, loadOccupancy, writeOccupancy, writeOccupancies } from '../lib/roomAssignment';
 import { useNavigate } from 'react-router-dom';
 import IslandMap from '../components/IslandMap';
 import { OnboardingHero } from '../components/mobile/OnboardingHero';
@@ -134,6 +135,7 @@ export default function MobileAppView() {
   const [rooms, setRooms] = useState<any[]>([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [selectedRoom, setSelectedRoom] = useState<any>(null);
+  const [stayRoomCount, setStayRoomCount] = useState(1);
   const [adults, setAdults] = useState(2);
   const [children, setChildren] = useState(0);
   const [tweens, setTweens] = useState(0);
@@ -275,9 +277,9 @@ export default function MobileAppView() {
 
     let totalAmount: number;
     if (type === 'stay' && selectedPromo) {
-      totalAmount = selectedPromo.price;
+      totalAmount = selectedPromo.price * stayRoomCount;
     } else if (type === 'stay') {
-      totalAmount = basePrice * nights;
+      totalAmount = basePrice * nights * stayRoomCount;
       totalAmount += children * (item.childPrice || 0) * nights;
       totalAmount += tweens * (item.tweenPrice || 0) * nights;
       totalAmount += addons.breakfast ? 250 * breakfastPeople : 0;
@@ -292,7 +294,7 @@ export default function MobileAppView() {
         touristName: user.displayName || 'Anonymous',
         touristEmail: user.email || '',
         serviceId: item.id,
-        serviceName: item.name || item.title,
+        serviceName: type === 'stay' && stayRoomCount > 1 ? `${item.name || item.title} (${stayRoomCount} rooms)` : (item.name || item.title),
         serviceType: type,
         businessId: item.businessId || 'catarman_lgu',
         date: `${checkIn.toLocaleDateString()} - ${checkOut.toLocaleDateString()}`,
@@ -308,6 +310,7 @@ export default function MobileAppView() {
       if (type === 'stay') {
         bookingData.roomId = selectedRoom?.id || null;
         bookingData.roomName = selectedRoom?.name || null;
+        bookingData.roomCount = stayRoomCount;
         bookingData.checkInTimestamp = Timestamp.fromDate(checkIn);
         bookingData.checkOutTimestamp = Timestamp.fromDate(checkOut);
         bookingData.adults = adults;
@@ -321,21 +324,21 @@ export default function MobileAppView() {
         if (addons.lateCheckin) bookingData.addons.push({ id: 'lateCheckin', name: 'Late Check-in', price: 150 });
         if (bookingData.businessId === 'dininggasan-catarman') {
           const occupancy = await loadOccupancy();
-          const roomNumber = pickFreeRoomNumber(occupancy, dayKey(checkIn), dayKey(checkOut));
-          if (!roomNumber) {
+          const assignedRooms = pickFreeRoomNumbers(occupancy, dayKey(checkIn), dayKey(checkOut), stayRoomCount);
+          if (!assignedRooms || assignedRooms.length < stayRoomCount) {
             setBookingStatus(prev => ({ ...prev, [itemId]: 'idle' }));
-            setAvailabilityError('No rooms available for those dates.');
+            setAvailabilityError('Not enough rooms available for those dates.');
             return;
           }
-          bookingData.roomNumber = roomNumber;
+          bookingData.roomNumbers = assignedRooms;
+          bookingData.roomNumber = assignedRooms.join(', ');
         }
       }
 
       const bookingRef = await addDoc(collection(db, 'bookings'), bookingData);
-      if (type === 'stay' && bookingData.businessId === 'dininggasan-catarman' && bookingData.roomNumber) {
-        await writeOccupancy(bookingRef.id, {
+      if (type === 'stay' && bookingData.businessId === 'dininggasan-catarman' && bookingData.roomNumbers) {
+        await writeOccupancies(bookingRef.id, bookingData.roomNumbers, {
           businessId: 'dininggasan-catarman',
-          roomNumber: bookingData.roomNumber,
           start: dayKey(checkIn),
           end: dayKey(checkOut),
           status: 'pending',
@@ -350,6 +353,7 @@ export default function MobileAppView() {
         setShowBooking(false);
         setSelectedPromo(null);
         setSelectedRoom(null);
+        setStayRoomCount(1);
         setChildren(0);
         setTweens(0);
         setBreakfastPeople(2);
@@ -1092,6 +1096,37 @@ export default function MobileAppView() {
                 />
               </div>
 
+              {/* Room Count Selector for Stays */}
+              {selectedSpot.type === 'stay' && (
+                <div>
+                  <h4 className="text-sm font-bold text-tropic-green mb-4 flex items-center gap-2">
+                    <UilBedDouble size="18" className="text-tropic-ocean" /> Number of rooms
+                  </h4>
+                  <div className="bg-white rounded-3xl p-5 border border-tropic-sand/30 tropic-shadow">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-sm font-semibold text-tropic-green">Rooms</span>
+                        <p className="text-[10px] text-tropic-green/40 font-medium">Single transaction</p>
+                      </div>
+                      <div className="flex items-center gap-5">
+                        <button
+                          onClick={() => setStayRoomCount(Math.max(1, stayRoomCount - 1))}
+                          disabled={stayRoomCount <= 1}
+                          className="w-9 h-9 rounded-full bg-tropic-sand/30 flex items-center justify-center text-tropic-green border border-tropic-sand/30 hover:bg-tropic-green hover:text-white transition-all disabled:opacity-30 disabled:cursor-not-allowed">
+                          <UilMinus size="16" />
+                        </button>
+                        <span className="w-8 text-center text-lg font-bold text-tropic-green">{stayRoomCount}</span>
+                        <button
+                          onClick={() => setStayRoomCount(stayRoomCount + 1)}
+                          className="w-9 h-9 rounded-full bg-tropic-sand/30 flex items-center justify-center text-tropic-green border border-tropic-sand/30 hover:bg-tropic-green hover:text-white transition-all">
+                          <UilPlus size="16" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Guest Selector */}
               <div>
                 <h4 className="text-sm font-bold text-tropic-green mb-4">Guests</h4>
@@ -1309,7 +1344,7 @@ export default function MobileAppView() {
                     );
                   }
 
-                  const roomTotal = baseRoomPrice * nights;
+                  const roomTotal = baseRoomPrice * nights * (selectedSpot.type === 'stay' ? stayRoomCount : 1);
                   const childrenTotal = selectedSpot.type === 'stay' ? children * (selectedSpot.childPrice || 0) * nights : 0;
                   const tweensTotal = selectedSpot.type === 'stay' ? tweens * (selectedSpot.tweenPrice || 0) * nights : 0;
                   const breakfastTotal = addons.breakfast ? (selectedSpot.type === 'stay' ? 250 * breakfastPeople : 250) : 0;
@@ -1319,7 +1354,9 @@ export default function MobileAppView() {
                   return (
                     <>
                       <div className="flex justify-between items-center">
-                        <span className="text-sm text-tropic-green/60">₱{baseRoomPrice.toLocaleString()} x {nights} night{nights > 1 ? 's' : ''}</span>
+                        <span className="text-sm text-tropic-green/60">
+                          ₱{baseRoomPrice.toLocaleString()} x {nights} night{nights > 1 ? 's' : ''} {selectedSpot.type === 'stay' && stayRoomCount > 1 ? `x ${stayRoomCount} rooms` : ''}
+                        </span>
                         <span className="text-sm font-semibold text-tropic-green">₱{roomTotal.toLocaleString()}</span>
                       </div>
                       {childrenTotal > 0 && (
@@ -1379,8 +1416,8 @@ export default function MobileAppView() {
                       const baseRoomPrice = selectedSpot.type === 'stay'
                         ? (selectedRoom?.guests?.[0]?.price || selectedSpot.price || 0)
                         : (selectedSpot.price || 0);
-                      if (selectedSpot.type === 'stay' && selectedPromo) return selectedPromo.price.toLocaleString();
-                      let t = baseRoomPrice * nights;
+                      if (selectedSpot.type === 'stay' && selectedPromo) return (selectedPromo.price * stayRoomCount).toLocaleString();
+                      let t = baseRoomPrice * nights * (selectedSpot.type === 'stay' ? stayRoomCount : 1);
                       if (selectedSpot.type === 'stay') {
                         t += children * (selectedSpot.childPrice || 0) * nights;
                         t += tweens * (selectedSpot.tweenPrice || 0) * nights;

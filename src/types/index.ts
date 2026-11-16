@@ -69,6 +69,9 @@ export interface Booking {
   businessId: string;
   roomId?: string;
   roomName?: string;
+  roomNumber?: string;
+  roomNumbers?: string[];
+  roomCount?: number;
   date: string;
   checkInDate?: string;
   checkOutDate?: string;

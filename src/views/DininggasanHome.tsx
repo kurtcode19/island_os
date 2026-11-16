@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -9,7 +9,7 @@ import { UilArrowRight, UilCompass, UilBuilding, UilTennisBall, UilMapMarker, Ui
 import { DININGGASAN_IMAGES, DININGGASAN_ROOM_COUNT, DININGGASAN_BUSINESS_ID } from '../data/dininggasanData';
 import { LANDBANK_DETAILS } from '../lib/paymentUtils';
 import {
-  dayKey, overlaps, pickFreeRoomNumber, subscribeOccupancy, writeOccupancy,
+  dayKey, overlaps, pickFreeRoomNumber, pickFreeRoomNumbers, getAvailableRoomNumbers, subscribeOccupancy, writeOccupancy, writeOccupancies,
 } from '../lib/roomAssignment';
 
 const amenities = [
@@ -115,6 +115,7 @@ export default function DininggasanHome() {
   // ponytail: 1-night default, tourist picks duration via the date inputs
   const [checkIn, setCheckIn] = useState(tomorrow);
   const [checkOut, setCheckOut] = useState(new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate() + 1, 12));
+  const [roomCount, setRoomCount] = useState(1);
   const [adults, setAdults] = useState(2);
   const [purposeOfVisit, setPurposeOfVisit] = useState<'leisure' | 'business' | 'family' | 'transit' | 'other'>('leisure');
   const [roomStatus, setRoomStatus] = useState<'idle' | 'loading' | 'success'>('idle');
@@ -128,8 +129,21 @@ export default function DininggasanHome() {
     return () => unsub();
   }, []);
 
+  const availableRoomNumbers = useMemo(() => {
+    return getAvailableRoomNumbers(occupancy, dayKey(checkIn), dayKey(checkOut));
+  }, [occupancy, checkIn, checkOut]);
+
+  // Ensure selected roomCount does not exceed newly computed availability
+  useEffect(() => {
+    if (availableRoomNumbers.length > 0 && roomCount > availableRoomNumbers.length) {
+      setRoomCount(availableRoomNumbers.length);
+    }
+  }, [availableRoomNumbers.length, roomCount]);
+
+  const maxAdultsForRooms = Math.max(MAX_ADULTS, roomCount * MAX_ADULTS);
+
   const nights = Math.max(1, Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24)));
-  const roomTotal = roomPrice * nights;
+  const roomTotal = roomPrice * nights * roomCount;
 
   const getRoomTile = (roomNum: string, rangeStart: Date, rangeEnd: Date) => {
     const start = dayKey(rangeStart);
@@ -152,29 +166,33 @@ export default function DininggasanHome() {
     try {
       const start = dayKey(checkIn);
       const end = dayKey(checkOut);
-      const roomNumber = pickFreeRoomNumber(occupancy, start, end);
-      if (!roomNumber) {
+      const assignedRooms = pickFreeRoomNumbers(occupancy, start, end, roomCount);
+      if (!assignedRooms || assignedRooms.length < roomCount) {
         setRoomStatus('idle'); roomSubmitting.current = false;
-        toast.error('No rooms available for those dates');
+        toast.error(`Only ${availableRoomNumbers.length} room(s) available for those dates`);
         return;
       }
+      const roomNumber = assignedRooms.join(', ');
+      const serviceName = roomCount > 1 ? `Dininggasan Room (${roomCount} rooms)` : 'Dininggasan Room';
       const ref = await addDoc(collection(db, 'bookings'), {
         touristUid: user.uid, touristName: user.displayName || 'Anonymous',
-        serviceId: 'stay-dininggasan', serviceName: 'Dininggasan Room',
+        serviceId: 'stay-dininggasan', serviceName,
         serviceType: 'stay', businessId: 'dininggasan-catarman',
         roomNumber,
+        roomNumbers: assignedRooms,
+        roomCount,
         date: `${checkIn.toLocaleDateString()} - ${checkOut.toLocaleDateString()}`,
         checkInTimestamp: Timestamp.fromDate(checkIn), checkOutTimestamp: Timestamp.fromDate(checkOut),
         adults, purposeOfVisit, amount: roomTotal, totalPrice: roomTotal,
         status: 'pending', paymentStatus: 'UNPAID', createdAt: serverTimestamp()
       });
-      await writeOccupancy(ref.id, {
+      await writeOccupancies(ref.id, assignedRooms, {
         businessId: 'dininggasan-catarman',
-        roomNumber, start, end, status: 'pending', touristUid: user.uid,
+        start, end, status: 'pending', touristUid: user.uid,
       });
       setRoomStatus('success');
-      toast.success(`Room ${roomNumber} booked!`);
-      setTimeout(() => { setRoomStatus('idle'); setShowRoomBooking(false); roomSubmitting.current = false; }, 2000);
+      toast.success(roomCount > 1 ? `Booked ${roomCount} rooms (${roomNumber})!` : `Room ${roomNumber} booked!`);
+      setTimeout(() => { setRoomStatus('idle'); setShowRoomBooking(false); setRoomCount(1); roomSubmitting.current = false; }, 2000);
     } catch (error) {
       setRoomStatus('idle'); roomSubmitting.current = false;
       handleFirestoreError(error, OperationType.CREATE, 'bookings');
@@ -607,21 +625,56 @@ export default function DininggasanHome() {
                 </div>
               </div>
               <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="text-sm font-semibold text-[#1d1d1f] flex items-center gap-2">
+                    <UilBedDouble size="16" className="text-[#8b7355]" /> Number of Rooms
+                  </h4>
+                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                    availableRoomNumbers.length > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'
+                  }`}>
+                    {availableRoomNumbers.length > 0 ? `${availableRoomNumbers.length} available` : 'Sold out'}
+                  </span>
+                </div>
+                <div className="bg-[#fafafa] rounded-2xl p-4 border border-[#e8e8ed]">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-sm font-medium text-[#1d1d1f]">Rooms</span>
+                      <span className="text-[9px] text-[#6e6e73] block font-medium">Bulk booking in 1 transaction</span>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <button
+                        onClick={() => setRoomCount(Math.max(1, roomCount - 1))}
+                        disabled={roomCount <= 1}
+                        className="w-7 h-7 rounded-full bg-white flex items-center justify-center text-[#6e6e73] border border-[#d2d2d7] hover:bg-[#1d1d1f] hover:text-white transition-all disabled:opacity-30 disabled:cursor-not-allowed">
+                        <UilMinus size="12" />
+                      </button>
+                      <span className="w-6 text-center text-base font-semibold text-[#1d1d1f]">{roomCount}</span>
+                      <button
+                        onClick={() => setRoomCount(Math.min(Math.max(1, availableRoomNumbers.length), roomCount + 1))}
+                        disabled={roomCount >= availableRoomNumbers.length}
+                        className="w-7 h-7 rounded-full bg-white flex items-center justify-center text-[#6e6e73] border border-[#d2d2d7] hover:bg-[#1d1d1f] hover:text-white transition-all disabled:opacity-30 disabled:cursor-not-allowed">
+                        <UilPlus size="12" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div>
                 <h4 className="text-sm font-semibold text-[#1d1d1f] mb-3 flex items-center gap-2"><UilUsersAlt size="16" className="text-[#8b7355]" /> Guests</h4>
                 <div className="bg-[#fafafa] rounded-2xl p-4 border border-[#e8e8ed]">
                   <div className="flex items-center justify-between">
-                    <div><span className="text-sm font-medium text-[#1d1d1f]">Adults</span><span className="text-[9px] text-[#6e6e73] block font-medium">Max {MAX_ADULTS}</span></div>
+                    <div><span className="text-sm font-medium text-[#1d1d1f]">Adults</span><span className="text-[9px] text-[#6e6e73] block font-medium">Max {maxAdultsForRooms} ({roomCount} room{roomCount > 1 ? 's' : ''})</span></div>
                     <div className="flex items-center gap-4">
                       <button onClick={() => setAdults(Math.max(1, adults - 1))} className="w-7 h-7 rounded-full bg-white flex items-center justify-center text-[#6e6e73] border border-[#d2d2d7] hover:bg-[#1d1d1f] hover:text-white transition-all"><UilMinus size="12" /></button>
                       <span className="w-6 text-center text-base font-semibold text-[#1d1d1f]">{adults}</span>
-                      <button onClick={() => setAdults(Math.min(MAX_ADULTS, adults + 1))} className="w-7 h-7 rounded-full bg-white flex items-center justify-center text-[#6e6e73] border border-[#d2d2d7] hover:bg-[#1d1d1f] hover:text-white transition-all"><UilPlus size="12" /></button>
+                      <button onClick={() => setAdults(Math.min(maxAdultsForRooms, adults + 1))} className="w-7 h-7 rounded-full bg-white flex items-center justify-center text-[#6e6e73] border border-[#d2d2d7] hover:bg-[#1d1d1f] hover:text-white transition-all"><UilPlus size="12" /></button>
                     </div>
                   </div>
                 </div>
               </div>
                <div className="bg-[#fafafa] rounded-2xl p-4 border border-[#e8e8ed]">
                  <div className="flex justify-between text-sm text-[#6e6e73]">
-                   <span>₱{roomPrice.toLocaleString()} × {nights} night{nights > 1 ? 's' : ''}</span>
+                   <span>₱{roomPrice.toLocaleString()} × {nights} night{nights > 1 ? 's' : ''} × {roomCount} room{roomCount > 1 ? 's' : ''}</span>
                    <span className="font-semibold">₱{roomTotal.toLocaleString()}</span>
                  </div>
                  <div className="border-t border-[#e8e8ed] pt-3 mt-3 flex justify-between items-center">
@@ -658,14 +711,16 @@ export default function DininggasanHome() {
                   <div className="w-14 h-14 bg-[#f5f5f7] rounded-full flex items-center justify-center mx-auto mb-3">
                     <UilCheckCircle size="28" className="text-emerald-600" />
                   </div>
-                  <p className="text-lg font-semibold text-[#1d1d1f] tracking-tight mb-1">Room Booked!</p>
+                  <p className="text-lg font-semibold text-[#1d1d1f] tracking-tight mb-1">
+                    {roomCount > 1 ? `${roomCount} Rooms Booked!` : 'Room Booked!'}
+                  </p>
                   <p className="text-xs text-[#6e6e73] font-medium">Check your email for confirmation details.</p>
                 </div>
               ) : (
                 <motion.button whileTap={{ scale: 0.97 }} onClick={handleRoomBook}
-                  disabled={roomStatus === 'loading'}
+                  disabled={roomStatus === 'loading' || availableRoomNumbers.length === 0}
                   className="w-full bg-[#1d1d1f] text-white py-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[#2d2d2f]">
-                  {roomStatus === 'loading' ? <UilSync size="22" className="animate-spin" /> : <><UilBedDouble size="18" /> Book — ₱{roomTotal.toLocaleString()}</>}
+                  {roomStatus === 'loading' ? <UilSync size="22" className="animate-spin" /> : <><UilBedDouble size="18" /> {roomCount > 1 ? `Book ${roomCount} Rooms` : 'Book'} — ₱{roomTotal.toLocaleString()}</>}
                 </motion.button>
               )}
             </div>

@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { db, handleFirestoreError, OperationType, Timestamp } from '../../firebase';
 import { collection, addDoc, serverTimestamp, doc, onSnapshot } from 'firebase/firestore';
 import { DININGGASAN_BUSINESS_ID, DININGGASAN_ROOM_COUNT } from '../../data/dininggasanData';
-import { stayRange, overlaps, pickFreeRoomNumber, writeOccupancy } from '../../lib/roomAssignment';
+import { stayRange, overlaps, pickFreeRoomNumbers, writeOccupancies } from '../../lib/roomAssignment';
 import { useAuth } from '../../context/AuthContext';
 
 interface AddBookingModalProps {
@@ -25,7 +25,8 @@ export default function AddBookingModal({ isOpen, onClose, bookings, occupancy }
   const [checkOut, setCheckOut] = useState('');
   const [adults, setAdults] = useState(1);
   const [children, setChildren] = useState(0);
-  const [selectedRoom, setSelectedRoom] = useState<string>('');
+  const [selectedRooms, setSelectedRooms] = useState<string[]>([]);
+  const [autoRoomCount, setAutoRoomCount] = useState<number>(1);
   const [loading, setLoading] = useState(false);
   const [roomTypes, setRoomTypes] = useState<any[]>([]);
 
@@ -38,16 +39,16 @@ export default function AddBookingModal({ isOpen, onClose, bookings, occupancy }
     return () => unsub();
   }, [isOpen]);
 
-  const dayKey = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
   const getAvailableRooms = () => {
     if (!checkIn || !checkOut) return [];
     const rooms: { number: string; available: boolean }[] = [];
     for (let i = 1; i <= DININGGASAN_ROOM_COUNT; i++) {
       const roomNum = String(i).padStart(2, '0');
       const conflict = bookings.find(b => {
-        if (b.roomNumber !== roomNum) return false;
+        const matchesRoom = b.roomNumbers?.includes(roomNum)
+          || b.roomNumber === roomNum
+          || (b.roomNumber && b.roomNumber.split(',').map((s: string) => s.trim()).includes(roomNum));
+        if (!matchesRoom) return false;
         if (b.status === 'cancelled') return false;
         const range = stayRange(b);
         if (!range) return false;
@@ -58,19 +59,20 @@ export default function AddBookingModal({ isOpen, onClose, bookings, occupancy }
     return rooms;
   };
 
-  const suggestedRoom = useMemo(() => {
-    if (!checkIn || !checkOut) return null;
-    return pickFreeRoomNumber(occupancy, checkIn, checkOut, DININGGASAN_ROOM_COUNT);
-  }, [checkIn, checkOut, occupancy]);
+  const suggestedRooms = useMemo(() => {
+    if (!checkIn || !checkOut) return [];
+    return pickFreeRoomNumbers(occupancy, checkIn, checkOut, autoRoomCount, DININGGASAN_ROOM_COUNT) || [];
+  }, [checkIn, checkOut, occupancy, autoRoomCount]);
 
   const availableRooms = getAvailableRooms();
   const roomPrice = roomTypes.length > 0 ? roomTypes[0].basePrice : 3800;
   const nights = checkIn && checkOut ? Math.ceil((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / (1000 * 60 * 60 * 24)) : 0;
-  const totalAmount = nights * roomPrice;
+  const numRoomsForPrice = step === 'autoAssign' ? autoRoomCount : Math.max(1, selectedRooms.length);
+  const totalAmount = nights * roomPrice * numRoomsForPrice;
 
-  const handleCreate = async (roomNumber: string) => {
-    if (!guestName || !email || !checkIn || !checkOut || !roomNumber) {
-      toast.error('Please fill in all required fields');
+  const handleCreate = async (roomsToAssign: string[]) => {
+    if (!guestName || !email || !checkIn || !checkOut || !roomsToAssign || roomsToAssign.length === 0) {
+      toast.error('Please fill in all required fields and select room(s)');
       return;
     }
     if (new Date(checkIn) >= new Date(checkOut)) {
@@ -83,38 +85,41 @@ export default function AddBookingModal({ isOpen, onClose, bookings, occupancy }
     }
     setLoading(true);
     try {
+      const roomNumber = roomsToAssign.join(', ');
+      const total = nights * roomPrice * roomsToAssign.length;
       const bookingData = {
         touristUid: user.uid,
         touristName: guestName,
         touristEmail: email,
         contactNumber,
         roomNumber,
+        roomNumbers: roomsToAssign,
+        roomCount: roomsToAssign.length,
         adults,
         children,
         nights,
         date: `${checkIn} - ${checkOut}`,
         checkInTimestamp: Timestamp.fromDate(new Date(checkIn)),
         checkOutTimestamp: Timestamp.fromDate(new Date(checkOut)),
-        amount: totalAmount,
-        totalPrice: totalAmount,
+        amount: total,
+        totalPrice: total,
         status: 'pending',
         paymentStatus: 'UNPAID',
         bookingSource: 'walk-in',
         businessId: DININGGASAN_BUSINESS_ID,
         serviceType: 'stay',
-        serviceName: 'Room Booking',
+        serviceName: roomsToAssign.length > 1 ? `Room Booking (${roomsToAssign.length} rooms)` : 'Room Booking',
         createdAt: serverTimestamp(),
       };
       const bookingRef = await addDoc(collection(db, 'bookings'), bookingData);
-      await writeOccupancy(bookingRef.id, {
+      await writeOccupancies(bookingRef.id, roomsToAssign, {
         businessId: DININGGASAN_BUSINESS_ID,
-        roomNumber,
         start: checkIn,
         end: checkOut,
         status: 'pending',
         touristUid: user.uid,
       });
-      toast.success(`Booking created! Room ${roomNumber} assigned to ${guestName}.`);
+      toast.success(`Booking created! Room(s) ${roomNumber} assigned to ${guestName}.`);
       handleClose();
     } catch (e) {
       toast.error('Could not create booking');
@@ -133,7 +138,8 @@ export default function AddBookingModal({ isOpen, onClose, bookings, occupancy }
     setCheckOut('');
     setAdults(1);
     setChildren(0);
-    setSelectedRoom('');
+    setSelectedRooms([]);
+    setAutoRoomCount(1);
     onClose();
   };
 
@@ -266,33 +272,61 @@ export default function AddBookingModal({ isOpen, onClose, bookings, occupancy }
                 </div>
 
                 {step === 'autoAssign' && (
-                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-                    <p className="text-sm text-blue-800">
-                      <span className="font-semibold">Suggested Room:</span> {suggestedRoom ? `Room ${suggestedRoom}` : 'No rooms available for these dates'}
-                    </p>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">Number of Rooms to Book</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max={DININGGASAN_ROOM_COUNT}
+                        value={autoRoomCount}
+                        onChange={e => setAutoRoomCount(Math.max(1, Number(e.target.value)))}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-500"
+                      />
+                    </div>
+                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                      <p className="text-sm text-blue-800">
+                        <span className="font-semibold">Suggested Rooms ({suggestedRooms.length}):</span>{' '}
+                        {suggestedRooms.length >= autoRoomCount
+                          ? `Room ${suggestedRooms.join(', ')}`
+                          : `Not enough rooms available for these dates (only ${suggestedRooms.length} free)`}
+                      </p>
+                    </div>
                   </div>
                 )}
 
                 {step === 'manual' && (
                   <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-2">Select Room *</label>
+                    <div className="flex justify-between items-center mb-2">
+                      <label className="text-xs font-semibold text-gray-600">Select Room(s) *</label>
+                      <span className="text-xs text-slate-500 font-medium">
+                        {selectedRooms.length} room{selectedRooms.length !== 1 ? 's' : ''} selected: {selectedRooms.join(', ') || 'None'}
+                      </span>
+                    </div>
                     <div className="grid grid-cols-6 gap-2 max-h-48 overflow-y-auto p-3 border border-gray-200 rounded-lg bg-gray-50">
-                      {availableRooms.map(room => (
-                        <button
-                          key={room.number}
-                          onClick={() => setSelectedRoom(room.number)}
-                          disabled={!room.available}
-                          className={`py-2 rounded-lg font-medium text-sm transition-all ${
-                            selectedRoom === room.number
-                              ? 'bg-slate-700 text-white'
-                              : room.available
-                              ? 'bg-white border border-gray-200 hover:border-slate-700 text-gray-900'
-                              : 'bg-red-100 text-red-600 cursor-not-allowed opacity-50'
-                          }`}
-                        >
-                          {room.number}
-                        </button>
-                      ))}
+                      {availableRooms.map(room => {
+                        const isSelected = selectedRooms.includes(room.number);
+                        return (
+                          <button
+                            key={room.number}
+                            onClick={() => {
+                              setSelectedRooms(prev =>
+                                isSelected ? prev.filter(r => r !== room.number) : [...prev, room.number]
+                              );
+                            }}
+                            disabled={!room.available}
+                            className={`py-2 rounded-lg font-medium text-sm transition-all ${
+                              isSelected
+                                ? 'bg-slate-700 text-white font-bold ring-2 ring-slate-800'
+                                : room.available
+                                ? 'bg-white border border-gray-200 hover:border-slate-700 text-gray-900'
+                                : 'bg-red-100 text-red-600 cursor-not-allowed opacity-50'
+                            }`}
+                          >
+                            {room.number}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -300,7 +334,9 @@ export default function AddBookingModal({ isOpen, onClose, bookings, occupancy }
                 {nights > 0 && (
                   <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2">
                     <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">{nights} night(s) × ₱{roomPrice.toLocaleString()}</span>
+                      <span className="text-gray-600">
+                        {nights} night(s) × ₱{roomPrice.toLocaleString()} × {step === 'autoAssign' ? autoRoomCount : selectedRooms.length || 1} room(s)
+                      </span>
                       <span className="font-semibold text-gray-900">₱{totalAmount.toLocaleString()}</span>
                     </div>
                     <div className="border-t border-gray-200 pt-2 flex justify-between">
@@ -311,11 +347,11 @@ export default function AddBookingModal({ isOpen, onClose, bookings, occupancy }
                 )}
 
                 <button
-                  onClick={() => handleCreate(step === 'autoAssign' ? suggestedRoom || '' : selectedRoom)}
-                  disabled={loading || (step === 'autoAssign' && !suggestedRoom) || (step === 'manual' && !selectedRoom)}
+                  onClick={() => handleCreate(step === 'autoAssign' ? suggestedRooms : selectedRooms)}
+                  disabled={loading || (step === 'autoAssign' && suggestedRooms.length < autoRoomCount) || (step === 'manual' && selectedRooms.length === 0)}
                   className="w-full px-6 py-3 bg-slate-700 hover:bg-slate-800 text-white rounded-lg font-medium text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
                 >
-                  <UilPlus size="16" /> {loading ? 'Creating...' : 'Create Booking'}
+                  <UilPlus size="16" /> {loading ? 'Creating...' : `Create Booking (${step === 'autoAssign' ? autoRoomCount : selectedRooms.length} room${(step === 'autoAssign' ? autoRoomCount : selectedRooms.length) !== 1 ? 's' : ''})`}
                 </button>
               </div>
             </div>

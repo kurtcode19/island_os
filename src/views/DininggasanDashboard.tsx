@@ -19,7 +19,7 @@ import {
 import AddBookingModal from '../components/admin/AddBookingModal';
 import { DININGGASAN_ROOM_COUNT } from '../data/dininggasanData';
 import {
-  stayRange, pickFreeRoomNumber, subscribeOccupancy, writeOccupancy,
+  stayRange, pickFreeRoomNumber, pickFreeRoomNumbers, subscribeOccupancy, writeOccupancy, writeOccupancies,
   setOccupancyStatus, removeOccupancy, backfillRoomAssignments, dayKey,
 } from '../lib/roomAssignment';
 
@@ -74,8 +74,11 @@ export default function DininggasanDashboard() {
     const dateToCheck = checkDate || selectedDate;
     const roomNumber = String(roomId).padStart(2, '0');
     const booking = bookings.find(b => {
-      if (b.roomNumber !== roomNumber) return false;
       if (b.status === 'cancelled') return false;
+      const matchesRoom = b.roomNumbers?.includes?.(roomNumber)
+        || b.roomNumber === roomNumber
+        || (b.roomNumber && b.roomNumber.split(',').map((s: string) => s.trim()).includes(roomNumber));
+      if (!matchesRoom) return false;
       const range = stayRange(b);
       if (!range) return false;
       return dateToCheck >= range.start && dateToCheck < range.end;
@@ -118,13 +121,18 @@ export default function DininggasanDashboard() {
       ) {
         const range = stayRange(booking);
         if (range) {
-          const roomNumber = booking.roomNumber
-            || pickFreeRoomNumber(occupancy, range.start, range.end);
-          if (roomNumber) {
-            patch.roomNumber = roomNumber;
-            await writeOccupancy(id, {
+          const count = booking.roomCount || (booking.roomNumbers ? booking.roomNumbers.length : 1);
+          const existingRooms = booking.roomNumbers || (booking.roomNumber ? booking.roomNumber.split(',').map((s: string) => s.trim()) : null);
+          const roomNumbers = (existingRooms && existingRooms.length === count)
+            ? existingRooms
+            : pickFreeRoomNumbers(occupancy, range.start, range.end, count);
+
+          if (roomNumbers && roomNumbers.length > 0) {
+            patch.roomNumbers = roomNumbers;
+            patch.roomCount = roomNumbers.length;
+            patch.roomNumber = roomNumbers.join(', ');
+            await writeOccupancies(id, roomNumbers, {
               businessId: BUSINESS_ID,
-              roomNumber,
               start: range.start,
               end: range.end,
               status: 'confirmed',
@@ -135,7 +143,7 @@ export default function DininggasanDashboard() {
       }
       await updateDoc(doc(db, 'bookings', id), patch);
       if (patch.roomNumber) setSelectedBooking((prev: any) => prev?.id === id ? { ...prev, ...patch } : prev);
-      toast.success(patch.roomNumber ? `Confirmed · Room ${patch.roomNumber}` : 'Booking confirmed');
+      toast.success(patch.roomNumber ? `Confirmed · Room(s) ${patch.roomNumber}` : 'Booking confirmed');
     } catch(err) {
       toast.error('Failed to confirm');
     }
@@ -653,7 +661,9 @@ export default function DininggasanDashboard() {
                   <p className="font-semibold text-gray-900">{selectedBooking.touristName || 'N/A'}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-gray-500 font-semibold mb-1">Room</p>
+                  <p className="text-xs text-gray-500 font-semibold mb-1">
+                    Room{selectedBooking.roomCount && selectedBooking.roomCount > 1 ? `s (${selectedBooking.roomCount})` : ''}
+                  </p>
                   <p className="font-semibold text-gray-900">{selectedBooking.roomNumber || 'N/A'}</p>
                 </div>
               </div>

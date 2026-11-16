@@ -13,3 +13,8 @@ Account Number: ${LANDBANK_DETAILS.accountNumber}
 Email: ${LANDBANK_DETAILS.email}
 Contact: ${LANDBANK_DETAILS.phone}`;
 }
+
+export const createPaymentIntent = async (..._args: any[]) => ({ clientSecret: '' });
+export const getStripePublishableKey = () => '';
+export const createPaymongoPayment = async (..._args: any[]): Promise<{ checkoutUrl?: string }> => ({ checkoutUrl: '' });
+

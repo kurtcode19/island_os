@@ -19,7 +19,8 @@ import {
   UilSearch,
   UilRepeat,
   UilFilter,
-  UilTimes
+  UilTimes,
+  UilBedDouble
 } from '@/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { collection, query, where, onSnapshot, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -352,6 +353,15 @@ export default function MyBookingsView() {
                             <UilCreditCard size="20" className="text-island-emerald" />
                             <span className="text-xl font-black text-island-volcanic tracking-tighter">₱{booking.amount?.toLocaleString()}</span>
                           </div>
+                          {booking.roomNumber && (
+                            <div className="flex items-center gap-4 text-slate-500 font-bold sm:col-span-2">
+                              <UilBedDouble size="20" className="text-island-emerald" />
+                              <span className="text-sm tracking-tight">
+                                {booking.roomCount && booking.roomCount > 1 ? `${booking.roomCount} Rooms: ` : 'Room: '}
+                                <span className="text-island-volcanic font-black">{booking.roomNumber}</span>
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
 
