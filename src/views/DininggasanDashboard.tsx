@@ -32,7 +32,10 @@ import {
 
 const BUSINESS_ID = 'dininggasan-catarman';
 const TOTAL_ROOMS = DININGGASAN_ROOM_COUNT;
-const ADMIN_EMAIL = 'kurtmier123@gmail.com';
+const ADMIN_EMAILS = [
+  'kurtmier123@gmail.com',
+  'dizasumalpong103@gmail.com',
+];
 
 const sidebarGroups = [
   {
@@ -604,7 +607,7 @@ export default function DininggasanDashboard() {
   };
 
   const isAdmin = !!user && (
-    user.email === ADMIN_EMAIL ||
+    (!!user.email && ADMIN_EMAILS.includes(user.email.toLowerCase())) ||
     profile?.role === 'LGU' ||
     (profile?.role === 'BUSINESS' && profile?.businessId === BUSINESS_ID)
   );
