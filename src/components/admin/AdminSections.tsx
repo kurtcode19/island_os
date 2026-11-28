@@ -5,11 +5,94 @@ import { toast } from 'sonner';
 import { DININGGASAN_BUSINESS_ID, DININGGASAN_ROOM_COUNT, DININGGASAN_IMAGES } from '../../data/dininggasanData';
 import { dayKey, backfillRoomAssignments } from '../../lib/roomAssignment';
 import {
-  UilTrashAlt, UilPlus, UilDollarSign, UilBedDouble, UilChartPie, UilSave, UilBell, UilUsersAlt, UilShield, UilCalendar
+  UilTrashAlt, UilPlus, UilDollarSign, UilBedDouble, UilChartPie, UilSave, UilBell, UilUsersAlt, UilShield, UilCalendar, UilFileAlt,
+  UilBuilding, UilAngleLeftB, UilAngleRightB, UilClock
 } from '@/icons';
+import { downloadCsv } from '../../lib/csv';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line, CartesianGrid
 } from 'recharts';
+
+export function AnalyticsSection({ bookings }: { bookings: any[] }) {
+  const paid = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED');
+  const totalRevenue = paid.reduce((s, b) => s + (b.totalPrice || b.amount || 0), 0);
+  const confirmed = bookings.filter(b => b.status === 'confirmed' || b.status === 'checked_in').length;
+  const pending = bookings.filter(b => b.status === 'pending').length;
+  const cancelled = bookings.filter(b => b.status === 'cancelled').length;
+  const eventCount = bookings.filter(b => b.bookingCategory === 'event').length;
+  const roomCount = bookings.length - eventCount;
+  const total = bookings.length || 1;
+  const adr = paid.length ? Math.round(totalRevenue / paid.length) : 0;
+  const cancelRate = Math.round((cancelled / total) * 100);
+
+  const monthly = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - (5 - i));
+    const key = d.toISOString().slice(0, 7);
+    const label = d.toLocaleString('default', { month: 'short' });
+    const revenue = paid.filter(b => {
+      const t = b.createdAt?.toDate?.() || new Date(b.date || 0);
+      return t.toISOString().slice(0, 7) === key;
+    }).reduce((s, b) => s + (b.totalPrice || b.amount || 0), 0);
+    const count = bookings.filter(b => {
+      const t = b.createdAt?.toDate?.() || new Date(b.date || 0);
+      return t.toISOString().slice(0, 7) === key;
+    }).length;
+    return { label, revenue, count };
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-900">Analytics & Performance</h2>
+        <p className="text-gray-600">Live revenue, booking volume, and operational trends</p>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: 'Paid Revenue (All-Time)', value: `₱${totalRevenue.toLocaleString()}`, sub: `${paid.length} verified/paid`, color: 'text-emerald-700' },
+          { label: 'Active & Confirmed', value: confirmed, sub: `${roomCount} rooms · ${eventCount} events`, color: 'text-slate-900' },
+          { label: 'Avg Booking Value', value: `₱${adr.toLocaleString()}`, sub: `${pending} pending review`, color: 'text-[#8b7355]' },
+          { label: 'Cancellation Rate', value: `${cancelRate}%`, sub: `${cancelled} of ${bookings.length} total`, color: cancelRate > 20 ? 'text-red-600' : 'text-gray-900' },
+        ].map(s => (
+          <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-5">
+            <p className="text-xs text-gray-500 font-semibold mb-1.5">{s.label}</p>
+            <p className={`text-2xl font-bold ${s.color}`}>{s.value}</p>
+            <p className="text-[11px] text-gray-400 mt-1">{s.sub}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h3 className="text-base font-semibold text-gray-900 mb-4">Revenue Trend (Last 6 Months)</h3>
+          <ResponsiveContainer width="100%" height={260}>
+            <LineChart data={monthly}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+              <XAxis dataKey="label" fontSize={12} stroke="#94a3b8" />
+              <YAxis fontSize={12} stroke="#94a3b8" />
+              <Tooltip />
+              <Line type="monotone" dataKey="revenue" stroke="#8b7355" strokeWidth={2.5} dot={{ r: 4, fill: '#8b7355' }} name="Revenue (₱)" />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h3 className="text-base font-semibold text-gray-900 mb-4">Monthly Booking Volume</h3>
+          <ResponsiveContainer width="100%" height={260}>
+            <BarChart data={monthly}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+              <XAxis dataKey="label" fontSize={12} stroke="#94a3b8" />
+              <YAxis fontSize={12} stroke="#94a3b8" allowDecimals={false} />
+              <Tooltip />
+              <Bar dataKey="count" fill="#334155" radius={[6, 6, 0, 0]} name="Bookings" />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function DashboardSection({ bookings }: { bookings: any[] }) {
   const paid = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED');
@@ -73,17 +156,32 @@ export function DashboardSection({ bookings }: { bookings: any[] }) {
   );
 }
 
-export function RoomsSection({ bookings, getRoomStatus, selectedDate, setSelectedDate }: {
+export function RoomsSection({
+  bookings,
+  getRoomStatus,
+  selectedDate,
+  setSelectedDate,
+  onSelectBooking,
+  onQuickBookRoom,
+  onQuickBookEvent,
+}: {
   bookings: any[];
-  getRoomStatus: (roomId: number, checkDate?: string) => { status: string; color: string };
+  getRoomStatus: (roomId: number, checkDate?: string) => { status: string; color: string; booking?: any };
   selectedDate: string;
   setSelectedDate: (d: string) => void;
+  onSelectBooking?: (booking: any) => void;
+  onQuickBookRoom?: (roomNumber: string, date: string) => void;
+  onQuickBookEvent?: (date: string) => void;
 }) {
   const [roomTypes, setRoomTypes] = useState<any[]>([]);
   const [editIdx, setEditIdx] = useState<number | null>(null);
   const [price, setPrice] = useState('');
   const [backfilling, setBackfilling] = useState(false);
-  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [calendarFilter, setCalendarFilter] = useState<'all' | 'rooms' | 'events'>('all');
+  const [month, setMonth] = useState(() => {
+    const base = selectedDate ? new Date(`${selectedDate}T12:00:00`) : new Date();
+    return new Date(base.getFullYear(), base.getMonth(), 1);
+  });
 
   useEffect(() => {
     getDoc(doc(db, 'businesses', DININGGASAN_BUSINESS_ID)).then(snap => {
@@ -109,6 +207,16 @@ export function RoomsSection({ bookings, getRoomStatus, selectedDate, setSelecte
     || roomTypes[0]?.unitCount
     || DININGGASAN_ROOM_COUNT;
   const rooms = Array.from({ length: roomCount }, (_, i) => ({ id: i + 1, number: String(i + 1).padStart(2, '0') }));
+  const todayStr = dayKey(new Date());
+
+  const getEventsForDate = (key: string) =>
+    bookings.filter(b => {
+      if (b.bookingCategory !== 'event' || b.status === 'cancelled') return false;
+      if (b.eventStartTimestamp?.toDate) {
+        return dayKey(b.eventStartTimestamp.toDate()) === key;
+      }
+      return typeof b.date === 'string' && b.date.startsWith(key);
+    });
 
   const dayStatus = (key: string) => {
     let booked = 0, pending = 0;
@@ -117,130 +225,398 @@ export function RoomsSection({ bookings, getRoomStatus, selectedDate, setSelecte
       if (s.status === 'booked') booked++;
       else if (s.status === 'pending') pending++;
     }
-    return { booked, pending, total: rooms.length };
+    const events = getEventsForDate(key);
+    return { booked, pending, total: rooms.length, events };
   };
 
+  const shiftSelectedDate = (delta: number) => {
+    const d = new Date(`${selectedDate}T12:00:00`);
+    d.setDate(d.getDate() + delta);
+    const next = dayKey(d);
+    setSelectedDate(next);
+    setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+  };
+
+  const selectedDayInfo = dayStatus(selectedDate);
+  const selectedOccupiedCount = selectedDayInfo.booked + selectedDayInfo.pending;
+  const selectedOccupancyPct = Math.round((selectedOccupiedCount / selectedDayInfo.total) * 100);
+  const formattedSelectedDate = new Date(`${selectedDate}T12:00:00`).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  const firstWeekday = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
+  const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-gray-900">Room Management</h2>
-        <p className="text-gray-600">Room status and rate management</p>
-      </div>
-      {/* Availability Calendar */}
-      <div className="bg-white rounded-xl border border-gray-200 p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-gray-900">Availability Calendar</h3>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
-              className="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 rounded-lg">‹</button>
-            <span className="text-sm font-medium text-gray-700 min-w-36 text-center">
-              {month.toLocaleString('en-US', { month: 'long', year: 'numeric' })}
-            </span>
-            <button
-              onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-              className="px-3 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 rounded-lg">›</button>
-            <button
-              onClick={() => { const t = new Date(); setMonth(new Date(t.getFullYear(), t.getMonth(), 1)); setSelectedDate(dayKey(t)); }}
-              className="px-3 py-2 text-xs font-medium bg-gray-100 hover:bg-gray-200 rounded-lg">Today</button>
-          </div>
+    <div className="space-y-5">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Room & Venue Calendar</h2>
+          <p className="text-xs sm:text-sm text-gray-500">
+            Click any date to inspect occupancy, manage bookings, or log a walk-in for rooms & Function Room
+          </p>
         </div>
-        <div className="grid grid-cols-7 gap-1 text-center">
-          {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
-            <div key={d} className="text-[10px] font-semibold text-gray-400 py-1">{d}</div>
-          ))}
-          {Array.from({ length: new Date(month.getFullYear(), month.getMonth(), 1).getDay() }).map((_, i) => (
-            <div key={`lead-${i}`} />
-          ))}
-          {Array.from({ length: new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate() }, (_, i) => {
-            const key = dayKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
-            const st = dayStatus(key);
-            const isSel = key === selectedDate;
-            const bg = st.booked >= st.total ? 'bg-green-500 text-white'
-              : st.booked > 0 ? 'bg-green-100 text-green-700'
-              : st.pending > 0 ? 'bg-yellow-100 text-yellow-700'
-              : 'text-gray-600 hover:bg-gray-100';
-            return (
-              <button
-                key={key}
-                onClick={() => setSelectedDate(key)}
-                title={`${st.booked + st.pending} of ${st.total} rooms taken`}
-                className={`py-2.5 rounded-lg text-xs font-semibold transition-all ${bg} ${isSel ? 'ring-2 ring-slate-700' : ''}`}
-              >
-                {i + 1}
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex flex-wrap gap-4 mt-4 text-xs text-gray-500">
-          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-white border border-gray-300 inline-block" /> Available</span>
-          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-100 inline-block" /> Some taken</span>
-          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-500 inline-block" /> Fully booked</span>
-          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-yellow-100 inline-block" /> Pending holds</span>
-        </div>
-      </div>
-      <div className="bg-white rounded-xl border border-gray-200 p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-gray-900">Status — {selectedDate}</h3>
-          <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={async () => {
+              setBackfilling(true);
+              try {
+                const n = await backfillRoomAssignments(bookings);
+                toast.success(n ? `Assigned rooms to ${n} booking(s)` : 'All stays already have rooms');
+              } catch { toast.error('Backfill failed'); }
+              finally { setBackfilling(false); }
+            }}
+            disabled={backfilling}
+            className="px-3.5 py-2 text-xs font-semibold bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg disabled:opacity-50 transition-colors"
+          >
+            {backfilling ? 'Assigning...' : 'Assign Missing Rooms'}
+          </button>
+          {onQuickBookEvent && (
             <button
-              onClick={async () => {
-                setBackfilling(true);
-                try {
-                  const n = await backfillRoomAssignments(bookings);
-                  toast.success(n ? `Assigned rooms to ${n} booking(s)` : 'All stays already have rooms');
-                } catch { toast.error('Backfill failed'); }
-                finally { setBackfilling(false); }
-              }}
-              disabled={backfilling}
-              className="px-3 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-50">
-              {backfilling ? 'Assigning...' : 'Assign missing rooms'}
+              onClick={() => onQuickBookEvent(selectedDate)}
+              className="px-3.5 py-2 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-lg flex items-center gap-1.5 transition-colors shadow-xs"
+            >
+              <UilPlus size="14" /> Book Function Room
             </button>
-          </div>
-        </div>
-        <div className="grid grid-cols-4 gap-3">
-          {rooms.map(room => {
-            const s = getRoomStatus(room.id, selectedDate);
-            return (
-              <div key={room.id} className={`p-4 rounded-lg text-white text-center ${s.color}`}
-                title={`Room ${room.number} — ${s.status}`}>
-                <div className="font-bold">{room.number}</div>
-                <div className="text-[10px] font-semibold capitalize">{s.status}</div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="flex gap-4 mt-4 text-xs text-gray-500">
-          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-gray-300 inline-block" /> Available</span>
-          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-green-500 inline-block" /> Booked</span>
-          <span className="flex items-center gap-1"><span className="w-3 h-3 rounded bg-yellow-500 inline-block" /> Pending</span>
+          )}
         </div>
       </div>
-      <div className="bg-white rounded-xl border border-gray-200 p-6">
-        <h3 className="text-lg font-semibold text-gray-900 mb-4">Room Types</h3>
-        <div className="space-y-3">
+
+      {/* Main 2-Column Interactive Workspace */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1.45fr_1fr] gap-5 items-start">
+        {/* Left: Monthly Availability Calendar */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+                className="p-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 transition-colors"
+                aria-label="Previous month"
+              >
+                <UilAngleLeftB size="16" />
+              </button>
+              <h3 className="text-sm sm:text-base font-bold text-gray-900 min-w-[140px] text-center">
+                {month.toLocaleString('en-US', { month: 'long', year: 'numeric' })}
+              </h3>
+              <button
+                onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+                className="p-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 transition-colors"
+                aria-label="Next month"
+              >
+                <UilAngleRightB size="16" />
+              </button>
+              <button
+                onClick={() => {
+                  const t = new Date();
+                  setMonth(new Date(t.getFullYear(), t.getMonth(), 1));
+                  setSelectedDate(dayKey(t));
+                }}
+                className="ml-1 px-3 py-1.5 text-xs font-semibold bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors"
+              >
+                Today
+              </button>
+            </div>
+
+            {/* Calendar Layer Filter */}
+            <div className="inline-flex bg-gray-100 p-0.5 rounded-lg border border-gray-200 text-[11px]">
+              {([
+                { id: 'all', label: 'All' },
+                { id: 'rooms', label: 'Rooms' },
+                { id: 'events', label: 'Venue' },
+              ] as const).map(tab => (
+                <button
+                  key={tab.id}
+                  onClick={() => setCalendarFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
+                    calendarFilter === tab.id ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Weekday Headers */}
+          <div className="grid grid-cols-7 gap-1.5 text-center mb-1.5">
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+              <div key={d} className="text-[11px] font-bold uppercase tracking-wider text-gray-400 py-1">
+                {d}
+              </div>
+            ))}
+          </div>
+
+          {/* Calendar Grid */}
+          <div className="grid grid-cols-7 gap-1.5">
+            {Array.from({ length: firstWeekday }).map((_, i) => (
+              <div key={`lead-${i}`} className="min-h-[68px] sm:min-h-[76px]" />
+            ))}
+            {Array.from({ length: daysInMonth }, (_, i) => {
+              const key = dayKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
+              const st = dayStatus(key);
+              const occupied = st.booked + st.pending;
+              const isSel = key === selectedDate;
+              const isToday = key === todayStr;
+              const showRooms = calendarFilter !== 'events';
+              const showEvents = calendarFilter !== 'rooms';
+
+              const roomBadgeClass =
+                st.booked >= st.total
+                  ? 'bg-emerald-600 text-white'
+                  : st.booked > 0
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : st.pending > 0
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'text-gray-400';
+
+              return (
+                <button
+                  key={key}
+                  onClick={() => setSelectedDate(key)}
+                  title={`${key}: ${occupied}/${st.total} rooms taken${st.events.length ? `, ${st.events.length} venue event(s)` : ''}`}
+                  className={`min-h-[68px] sm:min-h-[76px] p-1.5 sm:p-2 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                    isSel
+                      ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/15 shadow-xs'
+                      : 'border-gray-100 bg-white hover:border-gray-300 hover:bg-gray-50/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className={`text-xs font-bold leading-none ${
+                      isToday
+                        ? 'px-1.5 py-0.5 rounded-md bg-slate-900 text-white'
+                        : isSel
+                        ? 'text-slate-900'
+                        : 'text-gray-700'
+                    }`}>
+                      {i + 1}
+                    </span>
+                    {st.pending > 0 && showRooms && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title={`${st.pending} pending room hold(s)`} />
+                    )}
+                  </div>
+
+                  <div className="space-y-1 w-full">
+                    {showRooms && occupied > 0 && (
+                      <div className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold text-center truncate ${roomBadgeClass}`}>
+                        {occupied}/{st.total}
+                      </div>
+                    )}
+                    {showEvents && st.events.length > 0 && (
+                      <div className="px-1.5 py-0.5 rounded-md text-[9px] font-bold text-center truncate bg-amber-500/15 text-amber-900 border border-amber-300/60">
+                        {st.events.length > 1 ? `${st.events.length} Events` : 'Venue'}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Legend */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4 pt-3.5 border-t border-gray-100 text-[11px] text-gray-500">
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-emerald-100 border border-emerald-200 inline-block" /> Partial Rooms</span>
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-emerald-600 inline-block" /> Fully Booked</span>
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-amber-100 border border-amber-300 inline-block" /> Pending Hold</span>
+            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-amber-500/25 border border-amber-400 inline-block" /> Function Room Event</span>
+          </div>
+        </div>
+
+        {/* Right: Selected Date Inspector */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-5">
+          {/* Date Header & Steppers */}
+          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-gray-100">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Selected Date</p>
+              <h3 className="text-base font-bold text-gray-900 mt-0.5">{formattedSelectedDate}</h3>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => shiftSelectedDate(-1)}
+                className="p-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-600"
+                title="Previous day"
+              >
+                <UilAngleLeftB size="15" />
+              </button>
+              <button
+                onClick={() => shiftSelectedDate(1)}
+                className="p-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-600"
+                title="Next day"
+              >
+                <UilAngleRightB size="15" />
+              </button>
+            </div>
+          </div>
+
+          {/* Function Room Schedule for Selected Date */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                <UilBuilding size="14" className="text-amber-600" />
+                Function Room ({selectedDayInfo.events.length})
+              </span>
+              {onQuickBookEvent && (
+                <button
+                  onClick={() => onQuickBookEvent(selectedDate)}
+                  className="text-xs font-semibold text-amber-700 hover:text-amber-900 flex items-center gap-1"
+                >
+                  <UilPlus size="13" /> Add Event
+                </button>
+              )}
+            </div>
+
+            {selectedDayInfo.events.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-gray-200 bg-gray-50/60 px-4 py-3 flex items-center justify-between gap-2">
+                <span className="text-xs text-gray-500">Function Room is open on this date</span>
+                {onQuickBookEvent && (
+                  <button
+                    onClick={() => onQuickBookEvent(selectedDate)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-gray-200 hover:border-amber-400 text-[11px] font-semibold text-gray-700 transition-colors shrink-0"
+                  >
+                    Book Venue
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {selectedDayInfo.events.map((ev: any) => (
+                  <button
+                    key={ev.id}
+                    onClick={() => onSelectBooking?.(ev)}
+                    className="w-full text-left p-3 rounded-xl bg-amber-50/70 hover:bg-amber-50 border border-amber-200 transition-all flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-gray-900 truncate">{ev.touristName || 'Event Host'}</p>
+                      <p className="text-[11px] text-amber-900/80 flex items-center gap-1 mt-0.5 capitalize">
+                        <UilClock size="12" />
+                        {ev.timeSlot ? `${ev.timeSlot} (${ev.durationHours || 0}h)` : ev.date} · {ev.expectedPax || ev.adults || '—'} pax
+                      </p>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize shrink-0 ${
+                      ev.status === 'confirmed' || ev.status === 'checked_in'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-200/80 text-amber-900'
+                    }`}>
+                      {(ev.status || 'pending').replace('_', ' ')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 12-Room Interactive Board for Selected Date */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                <UilBedDouble size="14" className="text-slate-700" />
+                Rooms ({selectedOccupiedCount}/{selectedDayInfo.total} taken · {selectedOccupancyPct}%)
+              </span>
+              <span className="text-[11px] text-gray-400">Click to manage or book</span>
+            </div>
+
+            <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+              <div
+                className="bg-emerald-500 h-1.5 rounded-full transition-all duration-300"
+                style={{ width: `${selectedOccupancyPct}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
+              {rooms.map(room => {
+                const s = getRoomStatus(room.id, selectedDate);
+                const guestFirst = s.booking?.touristName?.split(' ')[0];
+                const tileClass =
+                  s.status === 'booked'
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                    : s.status === 'pending'
+                    ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500'
+                    : 'bg-gray-50 hover:bg-white hover:border-slate-700 text-gray-800 border-gray-200';
+                return (
+                  <button
+                    key={room.id}
+                    type="button"
+                    onClick={() => {
+                      if (s.booking && onSelectBooking) {
+                        onSelectBooking(s.booking);
+                      } else if (!s.booking && onQuickBookRoom) {
+                        onQuickBookRoom(room.number, selectedDate);
+                      }
+                    }}
+                    className={`p-2.5 rounded-xl border text-center transition-all active:scale-95 ${tileClass}`}
+                    title={
+                      s.booking
+                        ? `Room ${room.number} · ${s.booking.touristName} (${s.status}) — Click to manage`
+                        : `Room ${room.number} · Free on ${selectedDate} — Click to book walk-in`
+                    }
+                  >
+                    <div className="text-sm font-extrabold leading-tight">{room.number}</div>
+                    <div className="text-[10px] font-semibold opacity-90 truncate mt-0.5">
+                      {guestFirst || 'Free'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Room Types & Base Rates */}
+      <div className="bg-white rounded-2xl border border-gray-200 p-5">
+        <div className="flex items-center justify-between mb-3.5">
+          <div>
+            <h3 className="text-sm font-bold text-gray-900">Room Types & Base Rates</h3>
+            <p className="text-xs text-gray-500">Quickly adjust nightly room pricing</p>
+          </div>
+        </div>
+        <div className="space-y-2.5">
           {roomTypes.map((rt, idx) => (
-            <div key={rt.id || idx} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg gap-4">
-              <div className="flex items-center gap-4 min-w-0">
-                <img src={rt.image || DININGGASAN_IMAGES.roomInterior} alt={rt.name}
-                  className="w-16 h-16 rounded-lg object-cover border border-gray-200 shrink-0" />
+            <div key={rt.id || idx} className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 bg-gray-50 rounded-xl border border-gray-100 gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <img
+                  src={rt.image || DININGGASAN_IMAGES.roomInterior}
+                  alt={rt.name}
+                  className="w-14 h-14 rounded-xl object-cover border border-gray-200 shrink-0"
+                />
                 <div className="min-w-0">
-                  <p className="font-semibold text-gray-900">{rt.name}</p>
-                  <p className="text-xs text-gray-500">Capacity: {rt.capacity} pax · {rt.unitCount || DININGGASAN_ROOM_COUNT} units</p>
+                  <p className="font-bold text-sm text-gray-900">{rt.name}</p>
+                  <p className="text-xs text-gray-500">
+                    Up to {rt.capacity} pax · {rt.unitCount || DININGGASAN_ROOM_COUNT} units
+                  </p>
                 </div>
               </div>
               {editIdx === idx ? (
                 <div className="flex items-center gap-2">
-                  <input type="number" value={price} onChange={e => setPrice(e.target.value)}
-                    className="w-28 px-3 py-2 border border-gray-200 rounded-lg text-sm" placeholder="₱ base" />
-                  <button onClick={() => savePrice(idx)} className="px-3 py-2 bg-slate-700 text-white rounded-lg text-xs font-bold">Save</button>
-                  <button onClick={() => setEditIdx(null)} className="px-3 py-2 bg-gray-200 rounded-lg text-xs font-bold">Cancel</button>
+                  <input
+                    type="number"
+                    value={price}
+                    onChange={e => setPrice(e.target.value)}
+                    className="w-28 px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-semibold"
+                    placeholder="₱ base"
+                  />
+                  <button onClick={() => savePrice(idx)} className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold">
+                    Save
+                  </button>
+                  <button onClick={() => setEditIdx(null)} className="px-3 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg text-xs font-bold">
+                    Cancel
+                  </button>
                 </div>
               ) : (
-                <div className="flex items-center gap-3">
-                  <span className="font-bold text-gray-900">₱{(rt.basePrice || 0).toLocaleString()}</span>
-                  <button onClick={() => { setEditIdx(idx); setPrice(String(rt.basePrice || '')); }}
-                    className="px-3 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-xs font-bold text-gray-700">Edit Rate</button>
+                <div className="flex items-center gap-3 self-end sm:self-center">
+                  <span className="font-extrabold text-base text-gray-900">
+                    ₱{(rt.basePrice || 0).toLocaleString()}
+                    <span className="text-xs font-normal text-gray-500"> / night</span>
+                  </span>
+                  <button
+                    onClick={() => { setEditIdx(idx); setPrice(String(rt.basePrice || '')); }}
+                    className="px-3 py-1.5 bg-white border border-gray-200 hover:bg-gray-100 rounded-lg text-xs font-bold text-gray-700 transition-colors"
+                  >
+                    Edit Rate
+                  </button>
                 </div>
               )}
             </div>
@@ -252,17 +628,33 @@ export function RoomsSection({ bookings, getRoomStatus, selectedDate, setSelecte
   );
 }
 
+const EXPENSE_CATEGORIES = [
+  'Utilities (Power & Water)',
+  'Supplies & Housekeeping',
+  'Maintenance & Repairs',
+  'Food & Refreshments',
+  'Staff & Operations',
+  'Permits & Taxes',
+  'Other',
+];
+
 export function ExpensesSection() {
   const [expenses, setExpenses] = useState<any[]>([]);
   const [label, setLabel] = useState('');
   const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
+  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const q = query(collection(db, 'expenses'), where('businessId', '==', DININGGASAN_BUSINESS_ID));
     const unsub = onSnapshot(q, snap => {
       const data = snap.docs.map(d => ({ id: d.id, ...(d.data() as object) } as any));
-      data.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+      data.sort((a, b) => {
+        const timeA = a.expenseDate ? new Date(a.expenseDate).getTime() : (a.createdAt?.toMillis?.() || 0);
+        const timeB = b.expenseDate ? new Date(b.expenseDate).getTime() : (b.createdAt?.toMillis?.() || 0);
+        return timeB - timeA;
+      });
       setExpenses(data);
     }, err => console.error('expenses load error:', err));
     return () => unsub();
@@ -277,6 +669,8 @@ export function ExpensesSection() {
         businessId: DININGGASAN_BUSINESS_ID,
         label: label.trim(),
         amount: a,
+        category,
+        expenseDate,
         createdAt: serverTimestamp(),
       });
       setLabel(''); setAmount('');
@@ -292,42 +686,85 @@ export function ExpensesSection() {
     catch { toast.error('Failed to delete'); }
   };
 
+  const exportExpenses = () => {
+    const headers = ['ID', 'Description', 'Category', 'Amount (PHP)', 'Expense Date', 'Recorded At'];
+    const rows = expenses.map(e => [
+      e.id,
+      e.label || '',
+      e.category || 'General',
+      e.amount || 0,
+      e.expenseDate || (e.createdAt?.toDate ? e.createdAt.toDate().toLocaleDateString() : ''),
+      e.createdAt?.toDate ? e.createdAt.toDate().toLocaleString() : '',
+    ]);
+    downloadCsv(`dininggasan_expenses_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+    toast.success('Expenses exported to CSV');
+  };
+
   const total = expenses.reduce((s, e) => s + (e.amount || 0), 0);
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-gray-900">Expenses</h2>
-        <p className="text-gray-600">Track operational costs</p>
-      </div>
-      <div className="bg-white rounded-xl border border-gray-200 p-6">
-        <div className="flex gap-3 mb-6">
-          <input value={label} onChange={e => setLabel(e.target.value)} placeholder="e.g. Utilities, Supplies"
-            className="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg text-sm" />
-          <input value={amount} onChange={e => setAmount(e.target.value)} type="number" min="0" placeholder="Amount (₱)"
-            className="w-40 px-4 py-2.5 border border-gray-200 rounded-lg text-sm" />
-          <button onClick={addExpense} disabled={saving}
-            className="px-5 py-2.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-sm font-medium flex items-center gap-2 disabled:opacity-50">
-            <UilPlus size="16" /> Add
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-2xl font-bold text-gray-900">Expenses</h2>
+          <p className="text-gray-600">Track and categorize property operational costs</p>
+        </div>
+        {expenses.length > 0 && (
+          <button 
+            onClick={exportExpenses}
+            className="px-4 py-2 border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold rounded-lg flex items-center gap-2 shadow-sm transition-colors"
+          >
+            <UilFileAlt size="14" />
+            Export Expenses CSV
           </button>
+        )}
+      </div>
+
+      <div className="bg-white rounded-xl border border-gray-200 p-6">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-6">
+          <input value={label} onChange={e => setLabel(e.target.value)} placeholder="e.g. Electric bill, Toiletries"
+            className="px-4 py-2.5 border border-gray-200 rounded-lg text-sm md:col-span-1" />
+          <select value={category} onChange={e => setCategory(e.target.value)}
+            className="px-3 py-2.5 border border-gray-200 rounded-lg text-sm bg-white font-medium text-gray-700">
+            {EXPENSE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <input value={amount} onChange={e => setAmount(e.target.value)} type="number" min="0" placeholder="Amount (₱)"
+            className="px-4 py-2.5 border border-gray-200 rounded-lg text-sm" />
+          <div className="flex gap-2">
+            <input type="date" value={expenseDate} onChange={e => setExpenseDate(e.target.value)}
+              className="px-3 py-2 border border-gray-200 rounded-lg text-xs flex-1 bg-white" />
+            <button onClick={addExpense} disabled={saving}
+              className="px-5 py-2.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg text-sm font-medium flex items-center gap-1.5 disabled:opacity-50 transition-colors shrink-0">
+              <UilPlus size="16" /> Add
+            </button>
+          </div>
         </div>
-        <div className="flex justify-between p-4 bg-gray-50 rounded-lg mb-4">
-          <span className="text-sm font-semibold text-gray-600">Total expenses</span>
-          <span className="font-bold text-gray-900">₱{total.toLocaleString()}</span>
+
+        <div className="flex justify-between p-4 bg-gray-50 rounded-lg mb-4 border border-gray-100">
+          <span className="text-sm font-semibold text-gray-600">Total recorded expenses</span>
+          <span className="font-bold text-gray-900 text-base">₱{total.toLocaleString()}</span>
         </div>
+
         {expenses.length === 0 ? (
           <p className="text-sm text-gray-500 text-center py-8">No expenses recorded yet.</p>
         ) : (
           <div className="divide-y divide-gray-100">
             {expenses.map(e => (
-              <div key={e.id} className="flex items-center justify-between py-3">
-                <div>
-                  <p className="text-sm font-medium text-gray-900">{e.label}</p>
-                  <p className="text-xs text-gray-400">{e.createdAt?.toDate?.().toLocaleDateString() || ''}</p>
+              <div key={e.id} className="flex items-center justify-between py-3.5">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium text-gray-900">{e.label}</p>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700 border border-gray-200">
+                      {e.category || 'General'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-400">
+                    {e.expenseDate ? new Date(e.expenseDate).toLocaleDateString() : (e.createdAt?.toDate?.().toLocaleDateString() || '')}
+                  </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="font-bold text-gray-900">₱{(e.amount || 0).toLocaleString()}</span>
-                  <button onClick={() => removeExpense(e.id)} className="text-red-400 hover:text-red-600">
+                <div className="flex items-center gap-4">
+                  <span className="font-bold text-gray-900 text-sm">₱{(e.amount || 0).toLocaleString()}</span>
+                  <button onClick={() => removeExpense(e.id)} className="text-red-400 hover:text-red-600 transition-colors p-1" title="Delete expense">
                     <UilTrashAlt size="16" />
                   </button>
                 </div>
@@ -814,6 +1251,41 @@ export function HelpSection() {
   );
 }
 
+export function HelpDocsSection() {
+  const [tab, setTab] = useState<'guide' | 'faq' | 'support'>('guide');
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-900">Help & Documentation</h2>
+        <p className="text-gray-600">Operator guide, frequently asked questions, and support</p>
+      </div>
+
+      <div className="inline-flex bg-gray-100 p-1 rounded-xl border border-gray-200">
+        {[
+          { id: 'guide', label: 'User Guide' },
+          { id: 'faq', label: 'FAQ' },
+          { id: 'support', label: 'Support' },
+        ].map(t => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id as any)}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+              tab === t.id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'guide' && <GuideSection />}
+      {tab === 'faq' && <FaqSection />}
+      {tab === 'support' && <HelpSection />}
+    </div>
+  );
+}
+
 export function AdminsSection() {
   const [users, setUsers] = useState<any[]>([]);
   const [email, setEmail] = useState('');
@@ -854,6 +1326,22 @@ export function AdminsSection() {
   const roleBadge = (u: any) => {
     if (u.role === 'LGU') return <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">LGU</span>;
     return <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700">Dininggasan Admin</span>;
+  };
+
+  const revoke = async (targetUser: any) => {
+    if (!window.confirm(`Revoke admin access for ${targetUser.email || targetUser.displayName}?`)) return;
+    setSaving(true);
+    try {
+      await updateDoc(doc(db, 'users', targetUser.id), {
+        role: 'TOURIST',
+        businessId: null,
+      });
+      toast.success(`Revoked admin access for ${targetUser.email}`);
+    } catch (e) {
+      handleFirestoreError(e, OperationType.UPDATE, 'users');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const admins = users.filter(u =>
@@ -897,6 +1385,7 @@ export function AdminsSection() {
                   <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600">Name</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600">Email</th>
                   <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600">Role</th>
+                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
@@ -905,10 +1394,19 @@ export function AdminsSection() {
                     <td className="px-6 py-3 text-sm font-medium text-gray-900">{u.displayName || u.name || '—'}</td>
                     <td className="px-6 py-3 text-sm text-gray-600">{u.email || '—'}</td>
                     <td className="px-6 py-3">{roleBadge(u)}</td>
+                    <td className="px-6 py-3">
+                      <button
+                        onClick={() => revoke(u)}
+                        disabled={saving}
+                        className="text-xs font-semibold text-red-600 hover:text-red-800 hover:underline disabled:opacity-50"
+                      >
+                        Revoke
+                      </button>
+                    </td>
                   </tr>
                 ))}
                 {admins.length === 0 && (
-                  <tr><td colSpan={3} className="px-6 py-8 text-center text-gray-500">No admins yet</td></tr>
+                  <tr><td colSpan={4} className="px-6 py-8 text-center text-gray-500">No admins yet</td></tr>
                 )}
               </tbody>
             </table>

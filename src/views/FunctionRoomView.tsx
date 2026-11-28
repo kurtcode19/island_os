@@ -6,8 +6,28 @@ import { useAuth } from '../context/AuthContext';
 import { db, handleFirestoreError, OperationType, Timestamp } from '../firebase';
 import { collection, addDoc, serverTimestamp, doc, getDoc, query, where, onSnapshot } from 'firebase/firestore';
 import { toast } from 'sonner';
-import { getPilotConfig, isDininggasanPilot, type PilotConfig } from '../lib/pilotService';
+import { getPilotConfig, type PilotConfig } from '../lib/pilotService';
+import { DININGGASAN_BUSINESS_ID, DININGGASAN_IMAGES } from '../data/dininggasanData';
+import { dayKey } from '../lib/roomAssignment';
+import { LANDBANK_DETAILS, copyToClipboard } from '../lib/paymentUtils';
+import ReceiptUploadPanel from '../components/shared/ReceiptUploadPanel';
 import type { Business } from '../types';
+
+const DEFAULT_FUNCTION_ROOM: NonNullable<Business['functionRoom']> = {
+  name: 'Dininggasan Function Room',
+  capacity: 80,
+  description: 'An air-conditioned, versatile riverside venue for seminars, workshops, weddings, reunions, and celebrations for up to 80 guests. Tables and chairs are included.',
+  images: [DININGGASAN_IMAGES.roomInterior],
+  amenities: ['Air Conditioning', 'Tables & Chairs Included', 'Catering Ready', 'Free Wi-Fi', 'Parking'],
+  timeSlots: [
+    { id: 'morning', label: 'Morning Session', baseHours: 3, basePrice: 2000, succeedingRate: 200, endTime: '17:00', endTimeLabel: '5:00 PM' },
+    { id: 'night', label: 'Night Session', baseHours: 3, basePrice: 3000, succeedingRate: 300, endTime: '00:00', endTimeLabel: '12:00 AM' },
+  ],
+  addons: [
+    { id: 'addon-sound', name: 'Sound System', price: 1800, priceType: 'flat' },
+    { id: 'addon-pickleball', name: 'Pickleball Court Access', price: 150, priceType: 'per_hour' },
+  ],
+};
 
 export default function FunctionRoomView() {
   const { user, login } = useAuth();
@@ -22,31 +42,53 @@ export default function FunctionRoomView() {
   const [endTime, setEndTime] = useState('12:00');
   const [eventType, setEventType] = useState('celebration');
   const [expectedPax, setExpectedPax] = useState(30);
+  const [contactNumber, setContactNumber] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
   const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
   const [bookingStatus, setBookingStatus] = useState<'idle' | 'loading' | 'success'>('idle');
+  const [createdBooking, setCreatedBooking] = useState<{ id: string; amount: number } | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
 
   useEffect(() => {
-    getPilotConfig().then(async (config) => {
-      setPilotConfig(config);
-      if (isDininggasanPilot(config)) {
-        try {
-          const bizDoc = await getDoc(doc(db, 'businesses', config.businessId));
-          if (bizDoc.exists()) {
-            setBusiness({ id: bizDoc.id, ...bizDoc.data() } as Business);
-          }
-        } catch {}
+    const loadBusiness = async () => {
+      try {
+        const config = await getPilotConfig().catch(() => ({ enabled: true, businessId: DININGGASAN_BUSINESS_ID }));
+        const targetId = config?.businessId || DININGGASAN_BUSINESS_ID;
+        setPilotConfig({ enabled: true, businessId: targetId });
+        const bizDoc = await getDoc(doc(db, 'businesses', targetId));
+        if (bizDoc.exists()) {
+          const data = bizDoc.data() as any;
+          setBusiness({
+            id: bizDoc.id,
+            ...data,
+            functionRoom: data.functionRoom?.timeSlots?.length ? data.functionRoom : DEFAULT_FUNCTION_ROOM,
+          } as Business);
+        } else {
+          setBusiness({
+            id: targetId,
+            name: 'Dininggasan',
+            functionRoom: DEFAULT_FUNCTION_ROOM,
+          } as Business);
+        }
+      } catch {
+        setPilotConfig({ enabled: true, businessId: DININGGASAN_BUSINESS_ID });
+        setBusiness({
+          id: DININGGASAN_BUSINESS_ID,
+          name: 'Dininggasan',
+          functionRoom: DEFAULT_FUNCTION_ROOM,
+        } as Business);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
-    });
+    };
+    loadBusiness();
   }, []);
 
   useEffect(() => {
-    if (!pilotConfig?.businessId) return;
+    const targetId = pilotConfig?.businessId || DININGGASAN_BUSINESS_ID;
     const q = query(
       collection(db, 'bookings'),
-      where('businessId', '==', pilotConfig.businessId),
+      where('businessId', '==', targetId),
       where('bookingCategory', '==', 'event')
     );
     const unsubscribe = onSnapshot(q, snap => {
@@ -55,7 +97,7 @@ export default function FunctionRoomView() {
     return () => unsubscribe();
   }, [pilotConfig?.businessId]);
 
-  const fRoom = business?.functionRoom;
+  const fRoom = business?.functionRoom || DEFAULT_FUNCTION_ROOM;
 
   const inferredSlot = useMemo(() => {
     if (!startTime) return null;
@@ -134,10 +176,11 @@ export default function FunctionRoomView() {
 
   const getDateAvailability = (date: string) => {
     const events = eventBookings.filter(e => {
-      if (!e.eventStartTimestamp?.toDate || !e.eventEndTimestamp?.toDate) return false;
-      const eStart = e.eventStartTimestamp.toDate().toISOString().split('T')[0];
-      const eEnd = e.eventEndTimestamp.toDate().toISOString().split('T')[0];
-      return date >= eStart && date < eEnd;
+      if (e.status === 'cancelled') return false;
+      if (e.eventStartTimestamp?.toDate) {
+        return dayKey(e.eventStartTimestamp.toDate()) === date;
+      }
+      return typeof e.date === 'string' && e.date.startsWith(date);
     });
     return { booked: events.length > 0, count: events.length };
   };
@@ -174,15 +217,19 @@ export default function FunctionRoomView() {
 
     try {
       const addonDetails = fRoom?.addons?.filter(a => selectedAddons.includes(a.id)) || [];
-      await addDoc(collection(db, 'bookings'), {
+      const ref = await addDoc(collection(db, 'bookings'), {
         touristUid: user.uid,
         touristName: user.displayName || 'Anonymous',
         touristEmail: user.email || '',
+        contactNumber: contactNumber || '',
         serviceName: fRoom?.name || 'Function Room',
         serviceType: 'stay',
         businessId: business.id,
         bookingCategory: 'event',
         eventVenueId: 'function-room',
+        roomNumber: 'Function Room',
+        date: `${selectedDate} (${startTime} - ${endTime})`,
+        adults: expectedPax,
         eventType,
         expectedPax,
         eventStartTimestamp: Timestamp.fromDate(startDateTime),
@@ -192,13 +239,15 @@ export default function FunctionRoomView() {
         baseAmount: priceBreakdown.totalBase,
         addons: addonDetails.map(a => ({ id: a.id, name: a.name, price: a.priceType === 'flat' ? a.price : a.price * durationHours })),
         amount: priceBreakdown.grandTotal,
+        totalPrice: priceBreakdown.grandTotal,
         specialRequests,
         status: 'pending',
         paymentStatus: 'UNPAID',
         createdAt: serverTimestamp(),
       });
+      setCreatedBooking({ id: ref.id, amount: priceBreakdown.grandTotal });
       setBookingStatus('success');
-      toast.success('Function room inquiry submitted!');
+      toast.success('Function room reserved! Upload your receipt below to confirm.');
     } catch (error) {
       setBookingStatus('idle');
       handleFirestoreError(error, OperationType.CREATE, 'bookings');
@@ -233,18 +282,43 @@ export default function FunctionRoomView() {
   return (
     <div className="min-h-screen bg-white">
       <div className="max-w-6xl mx-auto px-6 py-12 md:py-20">
-        {bookingStatus === 'success' ? (
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
-            className="max-w-md mx-auto text-center py-20">
-            <div className="w-16 h-16 rounded-full bg-[#f5f5f7] flex items-center justify-center mx-auto mb-6">
-              <UilCheckCircle className="text-[#8b7355]" size="32" />
+        {bookingStatus === 'success' && createdBooking ? (
+          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
+            className="max-w-lg mx-auto py-8 space-y-6">
+            <div className="text-center">
+              <div className="w-14 h-14 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-4">
+                <UilCheckCircle className="text-emerald-600" size="30" />
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-[#1d1d1f] tracking-[-0.02em] mb-1.5">
+                Function Room Reserved!
+              </h2>
+              <p className="text-sm text-[#6e6e73]">
+                Transfer via Landbank and upload your payment screenshot below to confirm your slot.
+              </p>
             </div>
-            <h2 className="text-3xl font-semibold text-[#1d1d1f] tracking-[-0.02em] mb-2">Inquiry Submitted</h2>
-            <p className="text-[#6e6e73] mb-10">We'll get back to you shortly to confirm your booking.</p>
-            <button onClick={() => { window.location.href = '/dininggasan'; }}
-              className="px-7 py-3.5 rounded-xl bg-[#1d1d1f] text-white text-sm font-semibold hover:bg-[#2d2d2f] transition-all">
-              Back to Dininggasan
-            </button>
+
+            <div className="bg-white rounded-2xl border border-[#e8e8ed] p-6 shadow-sm">
+              <ReceiptUploadPanel
+                bookingId={createdBooking.id}
+                amount={createdBooking.amount}
+                serviceName={fRoom?.name || 'Function Room'}
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                onClick={() => navigate('/my-bookings')}
+                className="flex-1 px-6 py-3 rounded-xl bg-[#1d1d1f] hover:bg-[#2d2d2f] text-white text-xs font-bold transition-all"
+              >
+                Go to My Bookings
+              </button>
+              <button
+                onClick={() => navigate('/')}
+                className="flex-1 px-6 py-3 rounded-xl bg-[#f5f5f7] hover:bg-[#e8e8ed] text-[#1d1d1f] text-xs font-semibold transition-all"
+              >
+                Back to Dininggasan
+              </button>
+            </div>
           </motion.div>
         ) : (
           <>
@@ -367,6 +441,17 @@ export default function FunctionRoomView() {
                     </div>
 
                     <div>
+                      <label className={labelClass}>Contact Number</label>
+                      <input
+                        type="tel"
+                        value={contactNumber}
+                        onChange={e => setContactNumber(e.target.value)}
+                        placeholder="e.g. 0917 123 4567"
+                        className={inputClass}
+                      />
+                    </div>
+
+                    <div>
                       <label className={labelClass}>Duration</label>
                       <div className="flex items-center gap-2 text-sm text-[#1d1d1f] font-medium bg-[#f5f5f7] rounded-xl px-4 py-3.5">
                         <UilClock size="16" className="text-[#8b7355] shrink-0" />
@@ -399,6 +484,16 @@ export default function FunctionRoomView() {
                           className={`flex items-center gap-4 px-5 py-4 rounded-xl border cursor-pointer transition-all ${
                             selectedAddons.includes(addon.id) ? 'border-[#8b7355] bg-[#fafafa]' : 'border-[#e8e8ed] bg-white hover:bg-[#fafafa]'
                           }`}>
+                          <input
+                            type="checkbox"
+                            checked={selectedAddons.includes(addon.id)}
+                            onChange={(e) => {
+                              setSelectedAddons(prev =>
+                                e.target.checked ? [...prev, addon.id] : prev.filter(id => id !== addon.id)
+                              );
+                            }}
+                            className="hidden"
+                          />
                           <div className={`w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${
                             selectedAddons.includes(addon.id) ? 'bg-[#8b7355] border-[#8b7355]' : 'border-[#d2d2d7]'
                           }`}>
@@ -482,10 +577,39 @@ export default function FunctionRoomView() {
 
                   <motion.button whileTap={{ scale: 0.98 }}
                     onClick={handleBook}
-                    disabled={!user || durationHours <= 0 || !!slotWindowError || bookingStatus === 'loading'}
+                    disabled={(user && (durationHours <= 0 || !!slotWindowError)) || bookingStatus === 'loading'}
                     className="w-full mt-8 bg-[#1d1d1f] text-white py-4 rounded-xl font-semibold text-sm hover:bg-[#2d2d2f] transition-all disabled:opacity-40 disabled:cursor-not-allowed">
-                    {user ? (bookingStatus === 'loading' ? 'Submitting...' : 'Submit Inquiry') : 'Sign in to Book'}
+                    {user ? (bookingStatus === 'loading' ? 'Submitting...' : 'Reserve Function Room') : 'Sign in to Book'}
                   </motion.button>
+                </motion.div>
+
+                {/* Landbank Payment Instructions */}
+                <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }}
+                  className="bg-slate-50 rounded-2xl border border-slate-200 p-6 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900">{LANDBANK_DETAILS.bankName} Transfer Details</h3>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(LANDBANK_DETAILS.accountNumber, 'Account number')}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition-colors"
+                    >
+                      Copy Account #
+                    </button>
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    <div>
+                      <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Account Name</p>
+                      <p className="text-slate-900 font-bold">{LANDBANK_DETAILS.accountName}</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Account Number</p>
+                      <p className="text-slate-900 font-bold font-mono">{LANDBANK_DETAILS.accountNumber}</p>
+                    </div>
+                    <div className="pt-2 border-t border-slate-200">
+                      <p className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Contact for Confirmation</p>
+                      <p className="text-slate-800 font-medium">{LANDBANK_DETAILS.phone} · {LANDBANK_DETAILS.email}</p>
+                    </div>
+                  </div>
                 </motion.div>
 
                 <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}

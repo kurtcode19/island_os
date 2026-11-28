@@ -43,6 +43,14 @@ export function Navigation() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  const isManagementRoute = location.pathname.startsWith('/admin') ||
+                            location.pathname.startsWith('/business') ||
+                            location.pathname.startsWith('/government');
+
+  if (isManagementRoute) {
+    return null;
+  }
+
   const isDininggasan = true;
 
   const handleNavClick = (item: { id: string; label: string; to: string }) => {
@@ -93,7 +101,7 @@ export function Navigation() {
                     key={item.label}
                     onClick={() => handleNavClick(item)}
                     className={`relative px-4 py-2 font-montserrat text-xs font-semibold uppercase tracking-[0.15em] transition-opacity duration-300 ${
-                      isActive ? (location.pathname === '/' && visible ? 'text-white' : 'text-island-green') : location.pathname === '/' && visible ? 'text-white/80 hover:opacity-50' : 'text-slate-600 hover:opacity-50'
+                      isActive ? (location.pathname === '/' && visible ? 'text-white font-bold' : 'text-[#8b7355] font-bold') : location.pathname === '/' && visible ? 'text-white/80 hover:opacity-50' : 'text-slate-600 hover:opacity-50'
                     }`}
                   >
                     <span className="whitespace-nowrap">{item.label}</span>
@@ -130,7 +138,7 @@ className="absolute right-0 mt-4 w-72 rounded-[2.5rem] shadow-2xl p-6 z-50 bg-wh
                           <Link
                             to="/admin"
                             onClick={() => setIsUserMenuOpen(false)}
-                            className="w-full flex items-center gap-4 px-6 py-4 rounded-2xl text-xs font-semibold tracking-tight transition-all mb-2 text-slate-700 hover:bg-island-emerald/5"
+                            className="w-full flex items-center gap-4 px-6 py-4 rounded-2xl text-xs font-semibold tracking-tight transition-all mb-2 text-slate-700 hover:bg-[#8b7355]/10 hover:text-[#8b7355]"
                           >
                             <UilBuilding size="18" />
                             Dashboard
@@ -138,7 +146,7 @@ className="absolute right-0 mt-4 w-72 rounded-[2.5rem] shadow-2xl p-6 z-50 bg-wh
                           <Link
                             to="/my-bookings"
                             onClick={() => setIsUserMenuOpen(false)}
-                            className="w-full flex items-center gap-4 px-6 py-4 rounded-2xl text-xs font-semibold tracking-tight transition-all mb-2 text-slate-700 hover:bg-island-emerald/5"
+                            className="w-full flex items-center gap-4 px-6 py-4 rounded-2xl text-xs font-semibold tracking-tight transition-all mb-2 text-slate-700 hover:bg-[#8b7355]/10 hover:text-[#8b7355]"
                           >
                             <UilCalendarAlt size="18" />
                             My Bookings
@@ -221,8 +229,8 @@ className="absolute right-0 mt-4 w-72 rounded-[2.5rem] shadow-2xl p-6 z-50 bg-wh
               <div className="absolute bottom-8 left-6 right-6 space-y-2">
                 {!user ? (
                   <button onClick={() => { login(); setIsMenuOpen(false); }}
-                    className="w-full flex items-center justify-center p-4 rounded-2xl text-sm font-bold bg-island-emerald text-white hover:bg-emerald-600 transition-all">
-                    Register
+                    className="w-full flex items-center justify-center p-4 rounded-2xl text-sm font-bold bg-[#8b7355] text-white hover:bg-[#735e45] transition-all">
+                    Sign In / Register
                   </button>
                 ) : (
                   <button onClick={() => { logout(); setIsMenuOpen(false); }}

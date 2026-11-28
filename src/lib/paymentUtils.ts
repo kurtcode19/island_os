@@ -1,3 +1,5 @@
+import { toast } from 'sonner';
+
 export const LANDBANK_DETAILS = {
   accountName: 'LGU CATARMAN',
   accountNumber: '0992100982',
@@ -5,6 +7,15 @@ export const LANDBANK_DETAILS = {
   email: 'dininggasanriversideinn@gmail.com',
   phone: '9458019323',
 };
+
+export async function copyToClipboard(text: string, label = 'Copied') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(`${label} copied: ${text}`);
+  } catch {
+    toast.error('Could not copy to clipboard');
+  }
+}
 
 export function getPaymentInstructions() {
   return `Bank Transfer via LANDBANK

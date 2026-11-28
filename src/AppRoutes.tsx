@@ -35,6 +35,9 @@ function ScrollToTop() {
 
 export function AppRoutes({ role, setRole, isMobile }: { role: UserRole, setRole: (role: UserRole) => void, isMobile: boolean }) {
   const location = useLocation();
+  const isManagementRoute = location.pathname.startsWith('/admin') ||
+                            location.pathname.startsWith('/business') ||
+                            location.pathname.startsWith('/government');
 
   return (
     <>
@@ -42,8 +45,8 @@ export function AppRoutes({ role, setRole, isMobile }: { role: UserRole, setRole
       <Routes>
         <Route path="*" element={
           <>
-            <Navigation />
-            <main className={`${location.pathname === '/' ? "" : "pt-20"}`}>
+            {!isManagementRoute && <Navigation />}
+            <main className={`${location.pathname === '/' || isManagementRoute ? "" : "pt-20"}`}>
               <AnimatePresence mode="wait">
                 <motion.div
                   key={location.pathname}
