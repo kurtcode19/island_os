@@ -8,6 +8,11 @@ import { db, handleFirestoreError, OperationType, Timestamp } from '../../fireba
 import { collection, addDoc, serverTimestamp, doc, onSnapshot } from 'firebase/firestore';
 import { DININGGASAN_BUSINESS_ID, DININGGASAN_ROOM_COUNT } from '../../data/dininggasanData';
 import { stayRange, overlaps, pickFreeRoomNumbers, writeOccupancies, dayKey } from '../../lib/roomAssignment';
+import {
+  DOWNPAYMENT_PERCENT_PRESETS,
+  computePaymentAmount,
+  type PaymentHistoryEntry,
+} from '../../lib/paymentUtils';
 import { useAuth } from '../../context/AuthContext';
 
 interface AddBookingModalProps {
@@ -70,6 +75,13 @@ export default function AddBookingModal({
 
   const [loading, setLoading] = useState(false);
   const [roomTypes, setRoomTypes] = useState<any[]>([]);
+
+  // Initial payment / downpayment fields
+  const [initialPayMode, setInitialPayMode] = useState<'unpaid' | 'percentage' | 'fixed' | 'full'>('unpaid');
+  const [dpPercent, setDpPercent] = useState<number>(50);
+  const [dpFixedAmount, setDpFixedAmount] = useState<string>('');
+  const [payMethod, setPayMethod] = useState<'cash' | 'bank_transfer' | 'gcash'>('cash');
+  const [payRef, setPayRef] = useState<string>('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -209,6 +221,57 @@ export default function AddBookingModal({
     return base + extraHours * extraRate + sound + pickle;
   }, [inferredSlot, eventDurationHours, selectedAddons]);
 
+  const buildInitialPaymentPatch = (total: number) => {
+    if (initialPayMode === 'unpaid' || total <= 0) {
+      return {
+        paymentStatus: 'UNPAID' as const,
+        amountPaid: 0,
+        remainingBalance: total,
+      };
+    }
+
+    const paid = computePaymentAmount(
+      initialPayMode,
+      total,
+      dpPercent,
+      Number(dpFixedAmount) || 0,
+    );
+
+    if (paid <= 0) {
+      return {
+        paymentStatus: 'UNPAID' as const,
+        amountPaid: 0,
+        remainingBalance: total,
+      };
+    }
+
+    const balance = Math.max(0, total - paid);
+    const isFull = balance <= 0;
+    const entry: PaymentHistoryEntry = {
+      amount: paid,
+      method: payMethod,
+      referenceNumber: payRef.trim() || null,
+      type: isFull ? 'full' : 'downpayment',
+      percent: initialPayMode === 'percentage' ? Math.min(100, Math.max(0, dpPercent)) : null,
+      recordedAt: new Date().toISOString(),
+      recordedBy: user?.email || 'operator',
+    };
+
+    return {
+      paymentStatus: isFull ? ('PAID' as const) : ('PARTIAL' as const),
+      amountPaid: paid,
+      remainingBalance: balance,
+      downpaymentAmount: isFull ? total : paid,
+      downpaymentType: initialPayMode,
+      downpaymentPercent: initialPayMode === 'percentage' ? Math.min(100, Math.max(0, dpPercent)) : null,
+      paymentMethod: payMethod,
+      paymentReferenceNumber: payRef.trim() || null,
+      paymentHistory: [entry],
+      paidAt: serverTimestamp(),
+      paidBy: user?.email || 'operator',
+    };
+  };
+
   const handleCreateRoomBooking = async () => {
     const roomsToAssign = assignMode === 'autoAssign' ? suggestedRooms : selectedRooms;
     if (!guestName.trim() || !checkIn || !checkOut || !roomsToAssign || roomsToAssign.length === 0) {
@@ -244,7 +307,7 @@ export default function AddBookingModal({
         amount: total,
         totalPrice: total,
         status: 'pending',
-        paymentStatus: 'UNPAID',
+        ...buildInitialPaymentPatch(total),
         bookingSource: 'walk-in',
         businessId: DININGGASAN_BUSINESS_ID,
         serviceType: 'stay',
@@ -320,7 +383,7 @@ export default function AddBookingModal({
         totalPrice: eventTotal,
         specialRequests: specialRequests.trim(),
         status: 'pending',
-        paymentStatus: 'UNPAID',
+        ...buildInitialPaymentPatch(eventTotal),
         bookingSource: 'walk-in',
         createdAt: serverTimestamp(),
       });
@@ -344,6 +407,11 @@ export default function AddBookingModal({
     setAutoRoomCount(1);
     setSelectedAddons([]);
     setSpecialRequests('');
+    setInitialPayMode('unpaid');
+    setDpPercent(50);
+    setDpFixedAmount('');
+    setPayMethod('cash');
+    setPayRef('');
     onClose();
   };
 
@@ -363,6 +431,17 @@ export default function AddBookingModal({
     !eventSlotError;
 
   const activeTotal = bookingCategory === 'room' ? totalRoomAmount : eventTotal;
+  const computedInitialPaid =
+    initialPayMode === 'unpaid'
+      ? 0
+      : computePaymentAmount(initialPayMode, activeTotal, dpPercent, Number(dpFixedAmount) || 0);
+  const computedInitialBalance = Math.max(0, activeTotal - computedInitialPaid);
+  const fixedAmountInvalid =
+    initialPayMode === 'fixed' &&
+    (dpFixedAmount.trim() === '' || Number(dpFixedAmount) <= 0 || Number(dpFixedAmount) > activeTotal);
+  const percentInvalid =
+    initialPayMode === 'percentage' && (dpPercent <= 0 || dpPercent > 100);
+  const paymentInvalid = activeTotal > 0 && (fixedAmountInvalid || percentInvalid);
 
   return (
     <div
@@ -895,6 +974,150 @@ export default function AddBookingModal({
               </div>
             </>
           )}
+
+          {/* Initial Payment / Downpayment Section */}
+          <div className="border border-slate-200 rounded-xl p-4 space-y-3 bg-slate-50/70">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-700">Initial Payment / Downpayment</p>
+                <p className="text-[11px] text-slate-500">Optional — take a percentage, specific amount, or full payment now</p>
+              </div>
+              {computedInitialPaid > 0 && (
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 shrink-0">
+                  Collect ₱{computedInitialPaid.toLocaleString()}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {([
+                { id: 'unpaid', label: 'Pay Later' },
+                { id: 'percentage', label: 'Downpayment %' },
+                { id: 'fixed', label: 'Specific ₱' },
+                { id: 'full', label: 'Full Payment' },
+              ] as const).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setInitialPayMode(opt.id)}
+                  className={`py-2 px-2.5 rounded-lg text-xs font-bold border transition-all ${
+                    initialPayMode === opt.id
+                      ? 'bg-slate-900 border-slate-900 text-white shadow-xs'
+                      : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {initialPayMode === 'percentage' && (
+              <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {DOWNPAYMENT_PERCENT_PRESETS.map(pct => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setDpPercent(pct)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-bold border transition-colors ${
+                          dpPercent === pct
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={dpPercent}
+                      onChange={e => setDpPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                      className="w-20 px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs font-bold text-right focus:outline-none focus:ring-2 focus:ring-slate-500"
+                    />
+                    <span className="text-xs font-bold text-gray-500">%</span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-xs pt-1 border-t border-gray-100">
+                  <span className="text-gray-600">
+                    Downpayment: <strong className="text-emerald-700">₱{computedInitialPaid.toLocaleString()}</strong>
+                  </span>
+                  <span className="text-gray-600">
+                    Balance: <strong className="text-amber-700">₱{computedInitialBalance.toLocaleString()}</strong>
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {initialPayMode === 'fixed' && (
+              <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-gray-500">₱</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={activeTotal || undefined}
+                    value={dpFixedAmount}
+                    onChange={e => setDpFixedAmount(e.target.value)}
+                    placeholder={`Enter amount (max ₱${activeTotal.toLocaleString()})`}
+                    className="flex-1 px-3 py-1.5 border border-gray-200 rounded-lg text-sm font-bold focus:outline-none focus:ring-2 focus:ring-slate-500"
+                  />
+                </div>
+                {Number(dpFixedAmount) > activeTotal && activeTotal > 0 ? (
+                  <p className="text-[11px] font-semibold text-red-600">
+                    Amount cannot exceed total price (₱{activeTotal.toLocaleString()}).
+                  </p>
+                ) : (
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-gray-100">
+                    <span className="text-gray-600">
+                      {activeTotal > 0 && computedInitialPaid > 0
+                        ? `${Math.round((computedInitialPaid / activeTotal) * 100)}% of total`
+                        : 'Enter downpayment amount'}
+                    </span>
+                    <span className="text-gray-600">
+                      Balance: <strong className="text-amber-700">₱{computedInitialBalance.toLocaleString()}</strong>
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {initialPayMode !== 'unpaid' && (
+              <div className="space-y-2 pt-1">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { id: 'cash', label: 'Cash' },
+                    { id: 'bank_transfer', label: 'Landbank' },
+                    { id: 'gcash', label: 'GCash / Other' },
+                  ] as const).map(m => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPayMethod(m.id)}
+                      className={`py-1.5 px-2 rounded-lg text-xs font-bold border transition-all ${
+                        payMethod === m.id
+                          ? 'bg-slate-800 border-slate-800 text-white'
+                          : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={payRef}
+                  onChange={e => setPayRef(e.target.value)}
+                  placeholder="Receipt / Ref # (optional)"
+                  className="w-full px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-500"
+                />
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Sticky Footer with Live Total & Action */}
@@ -907,9 +1130,19 @@ export default function AddBookingModal({
                   : 'Select valid check-in & check-out'
                 : `${inferredSlot === 'morning' ? 'Morning' : 'Night'} Session · ${eventDurationHours > 0 ? `${eventDurationHours} hr(s)` : 'Invalid time'} · Tables & chairs incl.`}
             </p>
-            <p className="text-xl font-extrabold text-gray-900 leading-tight mt-0.5">
-              ₱{activeTotal.toLocaleString()}
-            </p>
+            <div className="flex items-baseline gap-2 mt-0.5 flex-wrap">
+              <p className="text-xl font-extrabold text-gray-900 leading-tight">
+                ₱{activeTotal.toLocaleString()}
+              </p>
+              {computedInitialPaid > 0 && computedInitialBalance > 0 && (
+                <span className="text-xs font-bold text-amber-700">
+                  · Now ₱{computedInitialPaid.toLocaleString()} · Bal ₱{computedInitialBalance.toLocaleString()}
+                </span>
+              )}
+              {computedInitialPaid > 0 && computedInitialBalance === 0 && (
+                <span className="text-xs font-bold text-emerald-700">· Paid in full</span>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -923,7 +1156,7 @@ export default function AddBookingModal({
             <button
               type="button"
               onClick={bookingCategory === 'room' ? handleCreateRoomBooking : handleCreateEventBooking}
-              disabled={bookingCategory === 'room' ? !canSubmitRoom : !canSubmitEvent}
+              disabled={(bookingCategory === 'room' ? !canSubmitRoom : !canSubmitEvent) || paymentInvalid}
               className="flex-1 sm:flex-none px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-sm"
             >
               <UilPlus size="16" />

@@ -9,13 +9,14 @@ import {
   UilBuilding, UilAngleLeftB, UilAngleRightB, UilClock
 } from '@/icons';
 import { downloadCsv } from '../../lib/csv';
+import { getBookingAmountPaid } from '../../lib/paymentUtils';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line, CartesianGrid
 } from 'recharts';
 
 export function AnalyticsSection({ bookings }: { bookings: any[] }) {
-  const paid = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED');
-  const totalRevenue = paid.reduce((s, b) => s + (b.totalPrice || b.amount || 0), 0);
+  const paid = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED' || b.paymentStatus === 'PARTIAL');
+  const totalRevenue = paid.reduce((s, b) => s + getBookingAmountPaid(b), 0);
   const confirmed = bookings.filter(b => b.status === 'confirmed' || b.status === 'checked_in').length;
   const pending = bookings.filter(b => b.status === 'pending').length;
   const cancelled = bookings.filter(b => b.status === 'cancelled').length;
@@ -33,7 +34,7 @@ export function AnalyticsSection({ bookings }: { bookings: any[] }) {
     const revenue = paid.filter(b => {
       const t = b.createdAt?.toDate?.() || new Date(b.date || 0);
       return t.toISOString().slice(0, 7) === key;
-    }).reduce((s, b) => s + (b.totalPrice || b.amount || 0), 0);
+    }).reduce((s, b) => s + getBookingAmountPaid(b), 0);
     const count = bookings.filter(b => {
       const t = b.createdAt?.toDate?.() || new Date(b.date || 0);
       return t.toISOString().slice(0, 7) === key;
@@ -95,8 +96,8 @@ export function AnalyticsSection({ bookings }: { bookings: any[] }) {
 }
 
 export function DashboardSection({ bookings }: { bookings: any[] }) {
-  const paid = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED');
-  const totalRevenue = paid.reduce((s, b) => s + (b.amount || 0), 0);
+  const paid = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED' || b.paymentStatus === 'PARTIAL');
+  const totalRevenue = paid.reduce((s, b) => s + getBookingAmountPaid(b), 0);
   const confirmed = bookings.filter(b => b.status === 'confirmed' || b.status === 'checked_in').length;
   const pending = bookings.filter(b => b.status === 'pending').length;
   const cancelled = bookings.filter(b => b.status === 'cancelled').length;
@@ -1031,8 +1032,8 @@ export function PerformanceSection({ bookings }: { bookings: any[] }) {
   const cancelled = bookings.filter(b => b.status === 'cancelled').length;
   const total = bookings.length || 1;
   const occupancy = Math.round((confirmed / Math.max(total, DININGGASAN_ROOM_COUNT)) * 100);
-  const paid = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED');
-  const revenue = paid.reduce((s, b) => s + (b.amount || 0), 0);
+  const paid = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED' || b.paymentStatus === 'PARTIAL');
+  const revenue = paid.reduce((s, b) => s + getBookingAmountPaid(b), 0);
   const adr = paid.length ? Math.round(revenue / paid.length) : 0;
 
   const monthly = Array.from({ length: 6 }, (_, i) => {

@@ -56,7 +56,7 @@ export type ServiceType = 'stay' | 'transport' | 'spot' | 'tour' | 'dining' | 's
 
 export type BookingStatus = 'pending' | 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled' | 'departed';
 
-export type PaymentStatus = 'UNPAID' | 'PAID' | 'VERIFIED' | 'REFUNDED';
+export type PaymentStatus = 'UNPAID' | 'PARTIAL' | 'PAID' | 'VERIFIED' | 'REFUNDED';
 
 export interface Booking {
   id: string;
@@ -82,6 +82,20 @@ export interface Booking {
   paymentStatus: PaymentStatus;
   amount: number;
   totalPrice?: number;
+  amountPaid?: number;
+  remainingBalance?: number;
+  downpaymentAmount?: number;
+  downpaymentType?: 'percentage' | 'fixed' | 'full';
+  downpaymentPercent?: number | null;
+  paymentHistory?: {
+    amount: number;
+    method: string;
+    referenceNumber?: string | null;
+    type: 'downpayment' | 'partial' | 'balance' | 'full';
+    percent?: number | null;
+    recordedAt: string;
+    recordedBy: string;
+  }[];
   createdAt: any;
   checkedInAt?: any;
   departedAt?: any;

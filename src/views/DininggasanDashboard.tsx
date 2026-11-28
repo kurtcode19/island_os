@@ -12,7 +12,17 @@ import {
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import ReviewsModule from '../components/business/ReviewsModule';
-import { LANDBANK_DETAILS, copyToClipboard } from '../lib/paymentUtils';
+import {
+  LANDBANK_DETAILS,
+  copyToClipboard,
+  DOWNPAYMENT_PERCENT_PRESETS,
+  computePaymentAmount,
+  getBookingAmountPaid,
+  getBookingBalance,
+  getBookingTotal,
+  type PaymentCollectionMode,
+  type PaymentHistoryEntry,
+} from '../lib/paymentUtils';
 import {
   extractReceiptDetails,
   hasReceiptScannerConfig,
@@ -96,7 +106,17 @@ export default function DininggasanDashboard() {
   const [rejectReason, setRejectReason] = useState('');
   const [walkInPayMethod, setWalkInPayMethod] = useState<'cash' | 'bank_transfer' | 'gcash'>('cash');
   const [walkInPayRef, setWalkInPayRef] = useState('');
+  const [payCollectionMode, setPayCollectionMode] = useState<PaymentCollectionMode>('full');
+  const [payDownpaymentPercent, setPayDownpaymentPercent] = useState<number>(50);
+  const [payCustomAmount, setPayCustomAmount] = useState<string>('');
   const [recordingPayment, setRecordingPayment] = useState(false);
+
+  useEffect(() => {
+    setPayCollectionMode('full');
+    setPayDownpaymentPercent(50);
+    setPayCustomAmount('');
+    setWalkInPayRef('');
+  }, [selectedBooking?.id]);
 
   useEffect(() => {
     return subscribeOccupancy(setOccupancy);
@@ -143,8 +163,12 @@ export default function DininggasanDashboard() {
   const handleConfirm = async (id: string) => {
     // selectedBooking is patched optimistically by the payment handlers, list may lag a snapshot
     const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
-    if (booking?.paymentStatus !== 'VERIFIED' && booking?.bookingSource !== 'walk-in') {
-      toast.error('Verify the payment before confirming');
+    const hasApprovedPayment =
+      booking?.paymentStatus === 'VERIFIED' ||
+      booking?.paymentStatus === 'PAID' ||
+      booking?.paymentStatus === 'PARTIAL';
+    if (!hasApprovedPayment && booking?.bookingSource !== 'walk-in') {
+      toast.error('Verify or record at least a downpayment before confirming');
       return;
     }
     try {
@@ -187,13 +211,19 @@ export default function DininggasanDashboard() {
   };
 
   const handleVerifyReceipt = async (id: string) => {
+    const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
+    const total = getBookingTotal(booking);
     try {
       await updateDoc(doc(db, 'bookings', id), {
         paymentStatus: 'VERIFIED',
+        amountPaid: total,
+        remainingBalance: 0,
         receiptVerifiedAt: serverTimestamp(),
         receiptVerifiedBy: 'operator',
       });
-      setSelectedBooking((prev: any) => prev?.id === id ? { ...prev, paymentStatus: 'VERIFIED' } : prev);
+      setSelectedBooking((prev: any) =>
+        prev?.id === id ? { ...prev, paymentStatus: 'VERIFIED', amountPaid: total, remainingBalance: 0 } : prev
+      );
       toast.success('Receipt verified! You can now confirm the booking.');
     } catch (err) {
       toast.error('Failed to verify receipt');
@@ -202,9 +232,12 @@ export default function DininggasanDashboard() {
 
   const handleVerifyAndConfirm = async (id: string) => {
     const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
+    const total = getBookingTotal(booking);
     try {
       const patch: any = {
         paymentStatus: 'VERIFIED',
+        amountPaid: total,
+        remainingBalance: 0,
         receiptVerifiedAt: serverTimestamp(),
         receiptVerifiedBy: 'operator',
         status: 'confirmed',
@@ -304,20 +337,99 @@ export default function DininggasanDashboard() {
     }
   };
 
-  const handleMarkPaid = async (id: string) => {
+  const handleRecordPayment = async (id: string) => {
+    const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
+    if (!booking) return;
+
+    const total = getBookingTotal(booking);
+    const prevPaid = getBookingAmountPaid(booking);
+    const remaining = Math.max(0, total - prevPaid);
+    if (remaining <= 0) {
+      toast.info('This booking is already fully paid');
+      return;
+    }
+
+    if (payCollectionMode === 'percentage' && (payDownpaymentPercent <= 0 || payDownpaymentPercent > 100)) {
+      toast.error('Enter a valid percentage between 1% and 100%');
+      return;
+    }
+    if (payCollectionMode === 'fixed') {
+      const entered = Number(payCustomAmount);
+      if (!entered || entered <= 0) {
+        toast.error('Enter a valid payment amount');
+        return;
+      }
+      if (entered > remaining) {
+        toast.error(`Amount cannot exceed remaining balance (₱${remaining.toLocaleString()})`);
+        return;
+      }
+    }
+
+    const amountToCollect = computePaymentAmount(
+      payCollectionMode,
+      remaining,
+      payDownpaymentPercent,
+      Number(payCustomAmount) || 0,
+    );
+
+    if (amountToCollect <= 0) {
+      toast.error('Payment amount must be greater than ₱0');
+      return;
+    }
+
     setRecordingPayment(true);
     try {
+      const newAmountPaid = prevPaid + amountToCollect;
+      const newBalance = Math.max(0, total - newAmountPaid);
+      const isFullyPaid = newBalance <= 0;
+      const isFirstPayment = prevPaid === 0;
+
+      const entryType: PaymentHistoryEntry['type'] = isFullyPaid
+        ? (isFirstPayment ? 'full' : 'balance')
+        : (isFirstPayment ? 'downpayment' : 'partial');
+
+      const newEntry: PaymentHistoryEntry = {
+        amount: amountToCollect,
+        method: walkInPayMethod,
+        referenceNumber: walkInPayRef.trim() || null,
+        type: entryType,
+        percent: payCollectionMode === 'percentage' ? Math.min(100, Math.max(0, payDownpaymentPercent)) : null,
+        recordedAt: new Date().toISOString(),
+        recordedBy: user?.email || 'operator',
+      };
+
+      const existingHistory: PaymentHistoryEntry[] = Array.isArray(booking.paymentHistory)
+        ? booking.paymentHistory
+        : [];
+
       const patch: any = {
-        paymentStatus: 'PAID',
+        paymentStatus: isFullyPaid ? 'PAID' : 'PARTIAL',
+        amountPaid: newAmountPaid,
+        remainingBalance: newBalance,
         paymentMethod: walkInPayMethod,
         paymentReferenceNumber: walkInPayRef.trim() || null,
+        paymentHistory: [...existingHistory, newEntry],
         paidAt: serverTimestamp(),
-        paidBy: 'operator',
+        paidBy: user?.email || 'operator',
       };
+
+      if (isFirstPayment) {
+        patch.downpaymentAmount = amountToCollect;
+        patch.downpaymentType = payCollectionMode;
+        patch.downpaymentPercent =
+          payCollectionMode === 'percentage' ? Math.min(100, Math.max(0, payDownpaymentPercent)) : null;
+      }
+
       await updateDoc(doc(db, 'bookings', id), patch);
       setSelectedBooking((prev: any) => prev?.id === id ? { ...prev, ...patch } : prev);
       setWalkInPayRef('');
-      toast.success(`Payment recorded (${walkInPayMethod.replace('_', ' ')})`);
+      setPayCustomAmount('');
+      setPayCollectionMode('full');
+      toast.success(
+        isFullyPaid
+          ? `Full payment recorded: ₱${amountToCollect.toLocaleString()} (${walkInPayMethod.replace('_', ' ')})`
+          : `Downpayment recorded: ₱${amountToCollect.toLocaleString()} · Balance: ₱${newBalance.toLocaleString()}`
+      );
     } catch (err) {
       toast.error('Failed to record payment');
     } finally {
@@ -375,7 +487,7 @@ export default function DininggasanDashboard() {
   };
 
   const handleExportBookings = () => {
-    const headers = ['Booking ID', 'Guest Name', 'Contact', 'Room(s)', 'Check In', 'Check Out', 'Amount (PHP)', 'Payment Status', 'Status', 'Date Booked'];
+    const headers = ['Booking ID', 'Guest Name', 'Contact', 'Room(s)', 'Check In', 'Check Out', 'Total Amount (PHP)', 'Amount Paid (PHP)', 'Balance (PHP)', 'Payment Status', 'Status', 'Date Booked'];
     const rows = sortedBookings.map(b => [
       b.id,
       b.touristName || 'N/A',
@@ -383,7 +495,9 @@ export default function DininggasanDashboard() {
       b.roomNumber || '—',
       b.date?.split(' - ')[0] || '',
       b.date?.split(' - ')[1] || '',
-      b.totalPrice || b.amount || 0,
+      getBookingTotal(b),
+      getBookingAmountPaid(b),
+      getBookingBalance(b),
       b.paymentStatus || 'UNPAID',
       b.status || 'pending',
       b.createdAt?.toDate ? b.createdAt.toDate().toLocaleDateString() : '',
@@ -432,13 +546,19 @@ export default function DininggasanDashboard() {
       const roomPrice = roomTypes[0]?.basePrice || 3800;
       const roomMultiplier = Math.max(1, bookingRooms.length);
       const extensionCharge = roomPrice * extensionDays * roomMultiplier;
+      const newTotal = getBookingTotal(booking) + extensionCharge;
+      const alreadyPaid = getBookingAmountPaid(booking);
+      const newBalance = Math.max(0, newTotal - alreadyPaid);
       
       await updateDoc(doc(db, 'bookings', id), {
         checkOutTimestamp: newCheckOut,
         extensionDays: (booking.extensionDays || 0) + extensionDays,
         extensionCharges: (booking.extensionCharges || 0) + extensionCharge,
         amount: (booking.amount || 0) + extensionCharge,
-        totalPrice: (booking.totalPrice || booking.amount || 0) + extensionCharge,
+        totalPrice: newTotal,
+        amountPaid: alreadyPaid,
+        remainingBalance: newBalance,
+        ...(alreadyPaid > 0 && newBalance > 0 ? { paymentStatus: 'PARTIAL' } : {}),
         date: `${dayKey(currentCheckIn)} - ${extEnd}`,
         updatedAt: serverTimestamp()
       });
@@ -483,11 +603,17 @@ export default function DininggasanDashboard() {
       });
 
       const totalAdditional = charges.reduce((sum: number, c: any) => sum + c.amount, 0);
+      const newTotal = getBookingTotal(booking) + charge;
+      const alreadyPaid = getBookingAmountPaid(booking);
+      const newBalance = Math.max(0, newTotal - alreadyPaid);
       
       await updateDoc(doc(db, 'bookings', id), {
         additionalCharges: charges,
         totalAdditionalCharges: totalAdditional,
-        totalPrice: (booking.totalPrice || booking.amount || 0) + charge,
+        totalPrice: newTotal,
+        amountPaid: alreadyPaid,
+        remainingBalance: newBalance,
+        ...(alreadyPaid > 0 && newBalance > 0 ? { paymentStatus: 'PARTIAL' } : {}),
         updatedAt: serverTimestamp()
       });
       toast.success(`Charge added: ₱${charge.toLocaleString()}`);
@@ -532,7 +658,9 @@ export default function DininggasanDashboard() {
   const bookedRooms = bookings.filter(b => b.status === 'confirmed' || b.status === 'checked_in').length;
   const pendingRooms = bookings.filter(b => b.status === 'pending').length;
   const receiptsReadyCount = bookings.filter(b => b.status === 'pending' && b.receiptImageUrl && b.paymentStatus !== 'VERIFIED').length;
-  const totalRevenue = bookings.filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED').reduce((s, b) => s + (b.totalPrice || b.amount || 0), 0);
+  const totalRevenue = bookings
+    .filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED' || b.paymentStatus === 'PARTIAL')
+    .reduce((s, b) => s + getBookingAmountPaid(b), 0);
   const occupiedRooms = rooms.filter(r => getRoomStatus(r.id, selectedDate).status !== 'available').length;
   const occupancyPct = Math.round((occupiedRooms / TOTAL_ROOMS) * 100);
 
@@ -1198,7 +1326,12 @@ export default function DininggasanDashboard() {
 
                           const nextActionLabel = hasReceiptToVerify
                             ? 'Verify Receipt'
-                            : booking.status === 'pending' && (booking.paymentStatus === 'VERIFIED' || booking.bookingSource === 'walk-in')
+                            : booking.status === 'pending' && (
+                                booking.paymentStatus === 'VERIFIED' ||
+                                booking.paymentStatus === 'PAID' ||
+                                booking.paymentStatus === 'PARTIAL' ||
+                                booking.bookingSource === 'walk-in'
+                              )
                             ? 'Confirm'
                             : booking.status === 'confirmed'
                             ? 'Check In'
@@ -1271,7 +1404,12 @@ export default function DininggasanDashboard() {
                                 )}
                               </td>
                               <td className="px-5 py-3.5 text-sm font-bold text-gray-900 tabular-nums">
-                                ₱{(booking.totalPrice || booking.amount || 0).toLocaleString()}
+                                <p>₱{getBookingTotal(booking).toLocaleString()}</p>
+                                {booking.paymentStatus === 'PARTIAL' && (
+                                  <p className="text-[10px] font-semibold text-amber-700 mt-0.5">
+                                    Paid ₱{getBookingAmountPaid(booking).toLocaleString()} · Bal ₱{getBookingBalance(booking).toLocaleString()}
+                                  </p>
+                                )}
                               </td>
                               <td className="px-5 py-3.5">
                                 {hasReceiptToVerify ? (
@@ -1283,10 +1421,11 @@ export default function DininggasanDashboard() {
                                   <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                                     booking.paymentStatus === 'VERIFIED' ? 'bg-emerald-50 text-emerald-700'
                                     : booking.paymentStatus === 'PAID' ? 'bg-green-50 text-green-700'
+                                    : booking.paymentStatus === 'PARTIAL' ? 'bg-amber-100 text-amber-800'
                                     : booking.paymentStatus === 'REFUNDED' ? 'bg-gray-100 text-gray-600'
                                     : 'bg-gray-100 text-gray-600'
                                   }`}>
-                                    {booking.paymentStatus || 'UNPAID'}
+                                    {booking.paymentStatus === 'PARTIAL' ? 'DOWNPAYMENT' : (booking.paymentStatus || 'UNPAID')}
                                   </span>
                                 )}
                               </td>
@@ -1364,9 +1503,10 @@ export default function DininggasanDashboard() {
                   <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                     selectedBooking.paymentStatus === 'VERIFIED' ? 'bg-emerald-100 text-emerald-700'
                     : selectedBooking.paymentStatus === 'PAID' ? 'bg-green-100 text-green-700'
+                    : selectedBooking.paymentStatus === 'PARTIAL' ? 'bg-amber-100 text-amber-800'
                     : 'bg-gray-100 text-gray-600'
                   }`}>
-                    {selectedBooking.paymentStatus || 'UNPAID'}
+                    {selectedBooking.paymentStatus === 'PARTIAL' ? 'DOWNPAYMENT' : (selectedBooking.paymentStatus || 'UNPAID')}
                   </span>
                 </div>
                 <p className="text-xs text-gray-500 mt-1">
@@ -1607,69 +1747,217 @@ export default function DininggasanDashboard() {
                 </div>
               )}
 
-              {/* Walk-In / Front-Desk Payment Recording Card */}
+              {/* Walk-In / Front-Desk Payment & Downpayment Recording Card */}
               {selectedBooking.status !== 'cancelled' &&
-                selectedBooking.paymentStatus !== 'PAID' &&
-                selectedBooking.paymentStatus !== 'VERIFIED' &&
-                !(selectedBooking.status === 'pending' && selectedBooking.receiptImageUrl) && (
-                <div className="border border-slate-200 bg-slate-50/80 rounded-xl p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">Record Front-Desk Payment</p>
-                      <p className="text-[11px] text-slate-500">Mark as paid when collecting cash or transfer at the desk</p>
-                    </div>
-                    <span className="text-sm font-extrabold text-slate-900">
-                      ₱{(selectedBooking.totalPrice || selectedBooking.amount || 0).toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {([
-                      { id: 'cash', label: 'Cash' },
-                      { id: 'bank_transfer', label: 'Landbank' },
-                      { id: 'gcash', label: 'GCash / Other' },
-                    ] as const).map(m => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setWalkInPayMethod(m.id)}
-                        className={`py-2 px-2 rounded-lg text-xs font-bold border transition-all ${
-                          walkInPayMethod === m.id
-                            ? 'bg-slate-900 border-slate-900 text-white'
-                            : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={walkInPayRef}
-                      onChange={e => setWalkInPayRef(e.target.value)}
-                      placeholder="Receipt / Ref # (optional)"
-                      className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleMarkPaid(selectedBooking.id)}
-                      disabled={recordingPayment}
-                      className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors disabled:opacity-50 shrink-0"
-                    >
-                      {recordingPayment ? 'Saving...' : 'Mark Paid'}
-                    </button>
-                  </div>
-                </div>
-              )}
+                getBookingBalance(selectedBooking) > 0 &&
+                !(selectedBooking.status === 'pending' && selectedBooking.receiptImageUrl && selectedBooking.paymentStatus !== 'PARTIAL') && (() => {
+                  const total = getBookingTotal(selectedBooking);
+                  const alreadyPaid = getBookingAmountPaid(selectedBooking);
+                  const remaining = getBookingBalance(selectedBooking);
+                  const amountToCollect = computePaymentAmount(
+                    payCollectionMode,
+                    remaining,
+                    payDownpaymentPercent,
+                    Number(payCustomAmount) || 0,
+                  );
+                  const balanceAfter = Math.max(0, remaining - amountToCollect);
+                  const customExceeds = payCollectionMode === 'fixed' && Number(payCustomAmount) > remaining;
+                  const canSubmitPayment =
+                    !recordingPayment &&
+                    amountToCollect > 0 &&
+                    !customExceeds &&
+                    (payCollectionMode !== 'percentage' || (payDownpaymentPercent > 0 && payDownpaymentPercent <= 100));
 
-              {selectedBooking.status === 'pending' && (selectedBooking.paymentStatus === 'VERIFIED' || selectedBooking.bookingSource === 'walk-in') && (
+                  return (
+                    <div className="border border-slate-200 bg-slate-50/80 rounded-xl p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-slate-900">
+                            {alreadyPaid > 0 ? 'Collect Remaining Balance / Payment' : 'Record Front-Desk Payment / Downpayment'}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {alreadyPaid > 0
+                              ? `Paid ₱${alreadyPaid.toLocaleString()} of ₱${total.toLocaleString()} so far`
+                              : 'Take a full payment, percentage downpayment, or specific amount'}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 block">
+                            {alreadyPaid > 0 ? 'Remaining' : 'Total Due'}
+                          </span>
+                          <span className="text-sm font-extrabold text-slate-900">
+                            ₱{remaining.toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Payment Mode Toggle: Full / Percentage / Specific Amount */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([
+                          { id: 'full', label: alreadyPaid > 0 ? 'Settle Balance' : 'Full Payment' },
+                          { id: 'percentage', label: 'By Percent (%)' },
+                          { id: 'fixed', label: 'Specific Amount' },
+                        ] as const).map(opt => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPayCollectionMode(opt.id)}
+                            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all ${
+                              payCollectionMode === opt.id
+                                ? 'bg-emerald-700 border-emerald-700 text-white shadow-xs'
+                                : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Percentage Controls */}
+                      {payCollectionMode === 'percentage' && (
+                        <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              {DOWNPAYMENT_PERCENT_PRESETS.map(pct => (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() => setPayDownpaymentPercent(pct)}
+                                  className={`px-2.5 py-1 rounded-md text-xs font-bold border transition-colors ${
+                                    payDownpaymentPercent === pct
+                                      ? 'bg-slate-900 border-slate-900 text-white'
+                                      : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                                  }`}
+                                >
+                                  {pct}%
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={payDownpaymentPercent}
+                                onChange={e => setPayDownpaymentPercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                                className="w-20 px-2.5 py-1 border border-gray-200 rounded-lg text-xs font-bold text-right focus:outline-none focus:ring-2 focus:ring-slate-500"
+                              />
+                              <span className="text-xs font-bold text-gray-500">%</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] pt-1 border-t border-gray-100">
+                            <span className="text-gray-600">
+                              Collect now: <strong className="text-emerald-700">₱{amountToCollect.toLocaleString()}</strong>
+                            </span>
+                            <span className="text-gray-600">
+                              Balance after: <strong className={balanceAfter > 0 ? 'text-amber-700' : 'text-emerald-700'}>₱{balanceAfter.toLocaleString()}</strong>
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Specific Amount Controls */}
+                      {payCollectionMode === 'fixed' && (
+                        <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-bold text-gray-500">₱</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={remaining}
+                              value={payCustomAmount}
+                              onChange={e => setPayCustomAmount(e.target.value)}
+                              placeholder={`Enter amount (max ₱${remaining.toLocaleString()})`}
+                              className="flex-1 px-3 py-1.5 border border-gray-200 rounded-lg text-sm font-bold focus:outline-none focus:ring-2 focus:ring-slate-500"
+                            />
+                          </div>
+                          {customExceeds ? (
+                            <p className="text-[11px] font-semibold text-red-600">
+                              Amount cannot exceed remaining balance (₱{remaining.toLocaleString()}).
+                            </p>
+                          ) : (
+                            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-gray-100">
+                              <span className="text-gray-600">
+                                {total > 0 && amountToCollect > 0
+                                  ? `${Math.round((amountToCollect / total) * 100)}% of total`
+                                  : 'Enter exact peso amount'}
+                              </span>
+                              <span className="text-gray-600">
+                                Balance after: <strong className={balanceAfter > 0 ? 'text-amber-700' : 'text-emerald-700'}>₱{balanceAfter.toLocaleString()}</strong>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Payment Method */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([
+                          { id: 'cash', label: 'Cash' },
+                          { id: 'bank_transfer', label: 'Landbank' },
+                          { id: 'gcash', label: 'GCash / Other' },
+                        ] as const).map(m => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setWalkInPayMethod(m.id)}
+                            className={`py-2 px-2 rounded-lg text-xs font-bold border transition-all ${
+                              walkInPayMethod === m.id
+                                ? 'bg-slate-900 border-slate-900 text-white'
+                                : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={walkInPayRef}
+                          onChange={e => setWalkInPayRef(e.target.value)}
+                          placeholder="Receipt / Ref # (optional)"
+                          className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-slate-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRecordPayment(selectedBooking.id)}
+                          disabled={!canSubmitPayment}
+                          className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors disabled:opacity-50 shrink-0"
+                        >
+                          {recordingPayment
+                            ? 'Saving...'
+                            : balanceAfter <= 0
+                            ? `Mark Paid (₱${amountToCollect.toLocaleString()})`
+                            : `Record ₱${amountToCollect.toLocaleString()}`}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+              {selectedBooking.status === 'pending' && (
+                selectedBooking.paymentStatus === 'VERIFIED' ||
+                selectedBooking.paymentStatus === 'PAID' ||
+                selectedBooking.paymentStatus === 'PARTIAL' ||
+                selectedBooking.bookingSource === 'walk-in'
+              ) && (
                 <div className="border-2 border-emerald-200 bg-emerald-50/70 rounded-xl p-4 space-y-2.5">
                   <p className="text-sm font-bold text-emerald-900">
-                    {selectedBooking.bookingSource === 'walk-in' ? 'Walk-In Ready to Confirm' : 'Payment Verified · Ready to Confirm'}
+                    {selectedBooking.paymentStatus === 'PARTIAL'
+                      ? 'Downpayment Recorded · Ready to Confirm'
+                      : selectedBooking.paymentStatus === 'PAID'
+                      ? 'Payment Recorded · Ready to Confirm'
+                      : selectedBooking.bookingSource === 'walk-in'
+                      ? 'Walk-In Ready to Confirm'
+                      : 'Payment Verified · Ready to Confirm'}
                   </p>
                   <p className="text-xs text-emerald-800">
-                    {selectedBooking.bookingSource === 'walk-in'
-                      ? 'Walk-in booking — collect payment at the front desk.'
+                    {selectedBooking.paymentStatus === 'PARTIAL'
+                      ? `₱${getBookingAmountPaid(selectedBooking).toLocaleString()} downpayment collected (₱${getBookingBalance(selectedBooking).toLocaleString()} balance remaining). Confirm to lock in the reservation.`
+                      : selectedBooking.bookingSource === 'walk-in'
+                      ? 'Walk-in booking — collect payment or downpayment at the front desk.'
                       : 'Receipt has been verified. Confirm to lock in the reservation.'}
                   </p>
                   <button
@@ -1681,9 +1969,14 @@ export default function DininggasanDashboard() {
                 </div>
               )}
 
-              {selectedBooking.status === 'pending' && !selectedBooking.receiptImageUrl && selectedBooking.paymentStatus !== 'VERIFIED' && selectedBooking.bookingSource !== 'walk-in' && (
+              {selectedBooking.status === 'pending' &&
+                !selectedBooking.receiptImageUrl &&
+                selectedBooking.paymentStatus !== 'VERIFIED' &&
+                selectedBooking.paymentStatus !== 'PAID' &&
+                selectedBooking.paymentStatus !== 'PARTIAL' &&
+                selectedBooking.bookingSource !== 'walk-in' && (
                 <div className="border border-amber-200 bg-amber-50 rounded-xl px-4 py-3 text-xs text-amber-900">
-                  <span className="font-bold">Awaiting Payment Proof:</span> Guest has not uploaded a Landbank receipt yet. Once uploaded, it will appear here for verification.
+                  <span className="font-bold">Awaiting Payment Proof:</span> Guest has not uploaded a Landbank receipt yet. You can wait for their upload or record a front-desk downpayment above.
                 </div>
               )}
 
@@ -1826,8 +2119,55 @@ export default function DininggasanDashboard() {
                 )}
                 <div className="border-t border-gray-200 pt-2.5 flex justify-between items-center">
                   <span className="font-semibold text-gray-900">Total Price</span>
-                  <span className="text-lg font-bold text-gray-900">₱{(selectedBooking.totalPrice || selectedBooking.amount || 0).toLocaleString()}</span>
+                  <span className="text-lg font-bold text-gray-900">₱{getBookingTotal(selectedBooking).toLocaleString()}</span>
                 </div>
+                {(() => {
+                  const paidAmt = getBookingAmountPaid(selectedBooking);
+                  const balanceAmt = getBookingBalance(selectedBooking);
+                  return (
+                    <>
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-gray-500">
+                          Amount Paid
+                          {selectedBooking.downpaymentPercent ? ` (${selectedBooking.downpaymentPercent}% DP)` : ''}
+                        </span>
+                        <span className="font-bold text-emerald-700">₱{paidAmt.toLocaleString()}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-gray-500">Remaining Balance</span>
+                        <span className={`font-bold ${balanceAmt > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                          {balanceAmt > 0 ? `₱${balanceAmt.toLocaleString()}` : 'Settled (₱0)'}
+                        </span>
+                      </div>
+                    </>
+                  );
+                })()}
+                {Array.isArray(selectedBooking.paymentHistory) && selectedBooking.paymentHistory.length > 0 && (
+                  <div className="pt-2.5 border-t border-gray-200 space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Payment History</p>
+                    {selectedBooking.paymentHistory.map((p: PaymentHistoryEntry, idx: number) => (
+                      <div key={idx} className="flex items-center justify-between gap-2 text-xs bg-white border border-gray-200/80 rounded-lg px-2.5 py-1.5">
+                        <div className="min-w-0">
+                          <span className="font-semibold text-gray-800 capitalize">
+                            {p.type === 'downpayment'
+                              ? `Downpayment${p.percent ? ` (${p.percent}%)` : ''}`
+                              : p.type === 'balance'
+                              ? 'Balance Settlement'
+                              : p.type === 'full'
+                              ? 'Full Payment'
+                              : 'Partial Payment'}
+                          </span>
+                          <span className="text-gray-400 mx-1">·</span>
+                          <span className="text-gray-600 capitalize">{(p.method || '').replace('_', ' ')}</span>
+                          {p.referenceNumber && (
+                            <span className="text-gray-500 font-mono text-[11px] ml-1.5">#{p.referenceNumber}</span>
+                          )}
+                        </div>
+                        <span className="font-bold text-emerald-700 shrink-0">+₱{(p.amount || 0).toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* 4. SECONDARY ADJUSTMENTS (Collapsible so they don't crowd the primary workflow) */}
