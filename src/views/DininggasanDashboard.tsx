@@ -268,16 +268,12 @@ export default function DininggasanDashboard() {
     }
   };
 
-  const handleScanReceipt = async (booking: any) => {
+  const handleScanReceipt = async (booking: any, isManual = false) => {
     if (!booking?.receiptImageUrl) return;
-    if (!hasReceiptScannerConfig()) {
-      toast.info('Auto-scan requires VITE_GEMINI_API_KEY in environment settings.');
-      return;
-    }
     setScanningReceipt(true);
     try {
       const extracted = await extractReceiptDetails(booking.receiptImageUrl);
-      if (extracted) {
+      if (extracted && (extracted.referenceNumber || extracted.amount !== null || extracted.bankOrChannel || extracted.dateTime)) {
         const patch: any = { receiptExtracted: extracted };
         if (extracted.referenceNumber && !booking.receiptReferenceNumber) {
           patch.receiptReferenceNumber = extracted.referenceNumber;
@@ -287,9 +283,19 @@ export default function DininggasanDashboard() {
         }
         await updateDoc(doc(db, 'bookings', booking.id), patch);
         setSelectedBooking((prev: any) => prev?.id === booking.id ? { ...prev, ...patch } : prev);
+        if (isManual) {
+          toast.success(
+            extracted.source === 'ai'
+              ? 'Receipt scanned via AI'
+              : 'Receipt scanned via browser OCR'
+          );
+        }
+      } else if (isManual) {
+        toast.warning('Could not read Ref # or amount — image may be blurry. Click image to zoom and verify manually.');
       }
     } catch (err) {
       console.error('Receipt scan failed:', err);
+      if (isManual) toast.error('Receipt scan failed. Click the image to zoom and verify manually.');
     } finally {
       setScanningReceipt(false);
     }
@@ -1394,19 +1400,28 @@ export default function DininggasanDashboard() {
                     {/* Extracted / Customer Payment Metadata */}
                     <div className="bg-white rounded-xl border border-emerald-200/80 p-3 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          {scanningReceipt ? 'Scanning receipt...' : extracted ? 'Auto-Extracted Receipt Info' : 'Transfer Details'}
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                          <span>
+                            {scanningReceipt
+                              ? 'Scanning receipt...'
+                              : extracted
+                              ? 'Auto-Extracted Receipt Info'
+                              : 'Transfer Details'}
+                          </span>
+                          {!scanningReceipt && extracted?.source && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-bold uppercase">
+                              {extracted.source === 'ai' ? 'AI' : 'OCR'}
+                            </span>
+                          )}
                         </span>
-                        {hasReceiptScannerConfig() && (
-                          <button
-                            type="button"
-                            onClick={() => handleScanReceipt(selectedBooking)}
-                            disabled={scanningReceipt}
-                            className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 disabled:opacity-50"
-                          >
-                            {scanningReceipt ? 'Scanning...' : extracted ? 'Re-scan' : 'Auto-Scan'}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleScanReceipt(selectedBooking, true)}
+                          disabled={scanningReceipt}
+                          className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 disabled:opacity-50"
+                        >
+                          {scanningReceipt ? 'Scanning...' : extracted ? 'Re-scan' : 'Auto-Scan'}
+                        </button>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2.5">
