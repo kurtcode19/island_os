@@ -9,7 +9,14 @@ import {
   UilBuilding, UilAngleLeftB, UilAngleRightB, UilClock
 } from '@/icons';
 import { downloadCsv } from '../../lib/csv';
-import { getBookingAmountPaid } from '../../lib/paymentUtils';
+import {
+  getBookingAmountPaid,
+  getBookingBalance,
+  DEFAULT_DOWNPAYMENT_POLICY,
+  resolveDownpaymentPolicy,
+  DOWNPAYMENT_PERCENT_PRESETS,
+  type DownpaymentPolicy,
+} from '../../lib/paymentUtils';
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line, CartesianGrid
 } from 'recharts';
@@ -25,6 +32,8 @@ export function AnalyticsSection({ bookings }: { bookings: any[] }) {
   const total = bookings.length || 1;
   const adr = paid.length ? Math.round(totalRevenue / paid.length) : 0;
   const cancelRate = Math.round((cancelled / total) * 100);
+  const partialBookings = bookings.filter(b => b.status !== 'cancelled' && b.paymentStatus === 'PARTIAL' && getBookingBalance(b) > 0);
+  const outstandingBalance = partialBookings.reduce((s, b) => s + getBookingBalance(b), 0);
 
   const monthly = Array.from({ length: 6 }, (_, i) => {
     const d = new Date();
@@ -49,9 +58,10 @@ export function AnalyticsSection({ bookings }: { bookings: any[] }) {
         <p className="text-gray-600">Live revenue, booking volume, and operational trends</p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         {[
-          { label: 'Paid Revenue (All-Time)', value: `₱${totalRevenue.toLocaleString()}`, sub: `${paid.length} verified/paid`, color: 'text-emerald-700' },
+          { label: 'Collected Revenue', value: `₱${totalRevenue.toLocaleString()}`, sub: `${paid.length} paid/downpayment`, color: 'text-emerald-700' },
+          { label: 'Outstanding Balances', value: `₱${outstandingBalance.toLocaleString()}`, sub: `${partialBookings.length} booking${partialBookings.length === 1 ? '' : 's'} with balance`, color: outstandingBalance > 0 ? 'text-amber-700' : 'text-gray-900' },
           { label: 'Active & Confirmed', value: confirmed, sub: `${roomCount} rooms · ${eventCount} events`, color: 'text-slate-900' },
           { label: 'Avg Booking Value', value: `₱${adr.toLocaleString()}`, sub: `${pending} pending review`, color: 'text-[#8b7355]' },
           { label: 'Cancellation Rate', value: `${cancelRate}%`, sub: `${cancelled} of ${bookings.length} total`, color: cancelRate > 20 ? 'text-red-600' : 'text-gray-900' },
@@ -1087,6 +1097,7 @@ export function SettingsSection() {
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [notifications, setNotifications] = useState({ bookingAlerts: true, newReviews: true, checkInAlerts: true, weeklyDigest: false });
+  const [downpaymentPolicy, setDownpaymentPolicy] = useState<DownpaymentPolicy>(DEFAULT_DOWNPAYMENT_POLICY);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -1097,17 +1108,30 @@ export function SettingsSection() {
         setEmail(d.email || '');
         setName(d.name || '');
         if (d.notifications) setNotifications(d.notifications);
+        if (d.downpaymentPolicy) setDownpaymentPolicy(resolveDownpaymentPolicy(d.downpaymentPolicy));
       }
     });
   }, []);
+
+  const updateRule = (category: 'room' | 'event', patch: Partial<DownpaymentPolicy['room']>) => {
+    setDownpaymentPolicy(prev => ({
+      ...prev,
+      [category]: { ...prev[category], ...patch },
+    }));
+  };
 
   const save = async () => {
     setSaving(true);
     try {
       await updateDoc(doc(db, 'businesses', DININGGASAN_BUSINESS_ID), {
-        name, contact, email, notifications, updatedAt: serverTimestamp(),
+        name,
+        contact,
+        email,
+        notifications,
+        downpaymentPolicy,
+        updatedAt: serverTimestamp(),
       });
-      toast.success('Settings saved');
+      toast.success('Settings & downpayment policy saved');
     } catch (e) {
       handleFirestoreError(e, OperationType.UPDATE, 'businesses');
     } finally { setSaving(false); }
@@ -1136,6 +1160,127 @@ export function SettingsSection() {
             className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm" />
         </div>
       </div>
+      <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+              <UilDollarSign size="18" /> Online Downpayment Policy
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Let guests reserve online by paying a downpayment now and settling the balance at check-in.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDownpaymentPolicy(prev => ({ ...prev, enabled: !prev.enabled }))}
+            className={`w-11 h-6 rounded-full relative transition-colors shrink-0 ${downpaymentPolicy.enabled ? 'bg-emerald-600' : 'bg-gray-200'}`}
+          >
+            <span className={`w-4 h-4 bg-white rounded-full absolute top-1 shadow transition-all ${downpaymentPolicy.enabled ? 'right-1' : 'left-1'}`} />
+          </button>
+        </div>
+
+        {downpaymentPolicy.enabled && (
+          <div className="space-y-4 pt-2 border-t border-gray-100">
+            {([
+              { key: 'room' as const, title: 'Room Stays', exampleTotal: 3800 },
+              { key: 'event' as const, title: 'Function Room Events', exampleTotal: 3000 },
+            ]).map(cat => {
+              const rule = downpaymentPolicy[cat.key];
+              const previewAmt = rule.mode === 'percentage'
+                ? Math.round((cat.exampleTotal * rule.percentage) / 100)
+                : Math.min(cat.exampleTotal, rule.fixedAmount);
+              return (
+                <div key={cat.key} className="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold text-gray-900">{cat.title}</p>
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={rule.enabled}
+                        onChange={e => updateRule(cat.key, { enabled: e.target.checked })}
+                        className="accent-slate-800 w-4 h-4"
+                      />
+                      Allow downpayment
+                    </label>
+                  </div>
+
+                  {rule.enabled && (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        {([
+                          { id: 'percentage' as const, label: 'Percentage (%)' },
+                          { id: 'fixed' as const, label: 'Fixed Amount (₱)' },
+                        ]).map(m => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => updateRule(cat.key, { mode: m.id })}
+                            className={`py-2 px-3 rounded-lg text-xs font-bold border transition-all ${
+                              rule.mode === m.id
+                                ? 'bg-slate-900 border-slate-900 text-white'
+                                : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {rule.mode === 'percentage' ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-gray-200 rounded-lg p-3">
+                          <div className="flex items-center gap-1.5">
+                            {DOWNPAYMENT_PERCENT_PRESETS.map(pct => (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() => updateRule(cat.key, { percentage: pct })}
+                                className={`px-2.5 py-1 rounded-md text-xs font-bold border ${
+                                  rule.percentage === pct
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                                }`}
+                              >
+                                {pct}%
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={99}
+                              value={rule.percentage}
+                              onChange={e => updateRule(cat.key, { percentage: Math.min(99, Math.max(1, Number(e.target.value) || 1)) })}
+                              className="w-20 px-2.5 py-1 border border-gray-200 rounded-lg text-xs font-bold text-right"
+                            />
+                            <span className="text-xs font-bold text-gray-500">%</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-2">
+                          <span className="text-sm font-bold text-gray-500">₱</span>
+                          <input
+                            type="number"
+                            min={100}
+                            value={rule.fixedAmount}
+                            onChange={e => updateRule(cat.key, { fixedAmount: Math.max(1, Number(e.target.value) || 1) })}
+                            className="flex-1 text-sm font-bold text-gray-900 focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      <p className="text-[11px] text-gray-500">
+                        Example on a ₱{cat.exampleTotal.toLocaleString()} booking: guest transfers <strong className="text-emerald-700">₱{previewAmt.toLocaleString()}</strong> now, pays <strong className="text-amber-700">₱{(cat.exampleTotal - previewAmt).toLocaleString()}</strong> at check-in.
+                      </p>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
         <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2"><UilBell size="18" /> Notifications</h3>
         {[

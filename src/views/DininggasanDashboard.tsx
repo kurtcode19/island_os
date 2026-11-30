@@ -19,7 +19,10 @@ import {
   computePaymentAmount,
   getBookingAmountPaid,
   getBookingBalance,
+  getBookingOverpayment,
   getBookingTotal,
+  classifyReceiptMismatch,
+  findDuplicateReceiptReference,
   type PaymentCollectionMode,
   type PaymentHistoryEntry,
 } from '../lib/paymentUtils';
@@ -91,6 +94,7 @@ export default function DininggasanDashboard() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterCategory, setFilterCategory] = useState<'all' | 'room' | 'event'>('all');
   const [filterReceiptsOnly, setFilterReceiptsOnly] = useState(false);
+  const [filterBalanceOnly, setFilterBalanceOnly] = useState(false);
   const [sortBy, setSortBy] = useState('date');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
@@ -109,14 +113,45 @@ export default function DininggasanDashboard() {
   const [payCollectionMode, setPayCollectionMode] = useState<PaymentCollectionMode>('full');
   const [payDownpaymentPercent, setPayDownpaymentPercent] = useState<number>(50);
   const [payCustomAmount, setPayCustomAmount] = useState<string>('');
+  const [verifiedReceiptAmountInput, setVerifiedReceiptAmountInput] = useState<string>('');
+  const [verificationNote, setVerificationNote] = useState<string>('');
   const [recordingPayment, setRecordingPayment] = useState(false);
+
+  const hasUnverifiedReceipt = (b: any) =>
+    Boolean(b?.receiptImageUrl) &&
+    !b?.receiptVerifiedAt &&
+    b?.paymentStatus !== 'VERIFIED' &&
+    b?.paymentStatus !== 'PAID';
 
   useEffect(() => {
     setPayCollectionMode('full');
     setPayDownpaymentPercent(50);
     setPayCustomAmount('');
     setWalkInPayRef('');
-  }, [selectedBooking?.id]);
+    setVerificationNote('');
+    if (!selectedBooking) {
+      setVerifiedReceiptAmountInput('');
+      return;
+    }
+    const remaining = getBookingBalance(selectedBooking);
+    const extractedAmt = typeof selectedBooking.receiptExtracted?.amount === 'number'
+      ? selectedBooking.receiptExtracted.amount
+      : null;
+    const expectedTarget =
+      selectedBooking.topUpRequestedAmount > 0
+        ? Math.min(remaining, Math.round(selectedBooking.topUpRequestedAmount))
+        : selectedBooking.paymentOption === 'downpayment' &&
+          selectedBooking.expectedDownpayment > 0 &&
+          getBookingAmountPaid(selectedBooking) === 0
+        ? Math.min(remaining, Math.round(selectedBooking.expectedDownpayment))
+        : remaining;
+    const mismatch = classifyReceiptMismatch(extractedAmt, expectedTarget, remaining, getBookingAmountPaid(selectedBooking));
+    if (mismatch.suggestedAmount && mismatch.suggestedAmount > 0) {
+      setVerifiedReceiptAmountInput(String(mismatch.suggestedAmount));
+    } else {
+      setVerifiedReceiptAmountInput(String(expectedTarget));
+    }
+  }, [selectedBooking?.id, selectedBooking?.receiptExtracted?.amount]);
 
   useEffect(() => {
     return subscribeOccupancy(setOccupancy);
@@ -210,37 +245,137 @@ export default function DininggasanDashboard() {
     }
   };
 
-  const handleVerifyReceipt = async (id: string) => {
-    const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
+  const buildReceiptVerificationPatch = (booking: any, verifiedAmountInput?: number, noteInput?: string) => {
     const total = getBookingTotal(booking);
+    const prevPaid = getBookingAmountPaid(booking);
+    const remaining = Math.max(0, total - prevPaid);
+    const amountToCredit =
+      typeof verifiedAmountInput === 'number' && verifiedAmountInput > 0
+        ? Math.round(verifiedAmountInput)
+        : remaining;
+
+    const newAmountPaid = prevPaid + amountToCredit;
+    const newBalance = Math.max(0, total - newAmountPaid);
+    const overpaymentCredit = Math.max(0, newAmountPaid - total);
+    const isFullyPaid = newBalance <= 0;
+    const isFirstPayment = prevPaid === 0;
+
+    const entryType: PaymentHistoryEntry['type'] = isFullyPaid
+      ? (isFirstPayment ? 'full' : 'balance')
+      : (isFirstPayment ? 'downpayment' : 'partial');
+
+    const finalNote = (noteInput ?? verificationNote).trim() || null;
+
+    const newEntry: PaymentHistoryEntry = {
+      amount: amountToCredit,
+      method: 'bank_transfer',
+      referenceNumber: booking.receiptReferenceNumber || booking.receiptExtracted?.referenceNumber || null,
+      type: entryType,
+      percent: total > 0 ? Math.round((amountToCredit / total) * 100) : null,
+      receiptImageUrl: booking.receiptImageUrl || null,
+      note: finalNote,
+      recordedAt: new Date().toISOString(),
+      recordedBy: user?.email || 'operator',
+    };
+
+    const existingHistory: PaymentHistoryEntry[] = Array.isArray(booking.paymentHistory)
+      ? booking.paymentHistory
+      : [];
+
+    const patch: any = {
+      paymentStatus: isFullyPaid ? 'VERIFIED' : 'PARTIAL',
+      amountPaid: newAmountPaid,
+      remainingBalance: newBalance,
+      overpaymentCredit,
+      overpaymentStatus: overpaymentCredit > 0 ? 'pending_refund' : null,
+      topUpRequestedAmount: null,
+      topUpRequestNote: null,
+      receiptVerifiedAmount: amountToCredit,
+      receiptVerifiedAt: serverTimestamp(),
+      receiptVerifiedBy: user?.email || 'operator',
+      paymentHistory: [...existingHistory, newEntry],
+    };
+
+    if (isFirstPayment && !isFullyPaid) {
+      patch.downpaymentAmount = amountToCredit;
+      patch.downpaymentType = 'fixed';
+      patch.downpaymentPercent = total > 0 ? Math.round((amountToCredit / total) * 100) : null;
+    }
+
+    return { patch, amountToCredit, newBalance, overpaymentCredit, isFullyPaid };
+  };
+
+  const handleVerifyReceipt = async (id: string, verifiedAmountInput?: number) => {
+    const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
+    if (!booking) return;
     try {
-      await updateDoc(doc(db, 'bookings', id), {
-        paymentStatus: 'VERIFIED',
-        amountPaid: total,
-        remainingBalance: 0,
-        receiptVerifiedAt: serverTimestamp(),
-        receiptVerifiedBy: 'operator',
-      });
+      const { patch, amountToCredit, newBalance, overpaymentCredit, isFullyPaid } = buildReceiptVerificationPatch(booking, verifiedAmountInput);
+      await updateDoc(doc(db, 'bookings', id), patch);
       setSelectedBooking((prev: any) =>
-        prev?.id === id ? { ...prev, paymentStatus: 'VERIFIED', amountPaid: total, remainingBalance: 0 } : prev
+        prev?.id === id ? { ...prev, ...patch, receiptVerifiedAt: new Date() } : prev
       );
-      toast.success('Receipt verified! You can now confirm the booking.');
+      setVerificationNote('');
+      toast.success(
+        overpaymentCredit > 0
+          ? `Receipt verified (₱${amountToCredit.toLocaleString()}) · Overpayment credit: ₱${overpaymentCredit.toLocaleString()}`
+          : isFullyPaid
+          ? `Receipt verified (₱${amountToCredit.toLocaleString()} — Paid in full)!`
+          : `Downpayment verified (₱${amountToCredit.toLocaleString()}) · Balance: ₱${newBalance.toLocaleString()}`
+      );
     } catch (err) {
       toast.error('Failed to verify receipt');
     }
   };
 
-  const handleVerifyAndConfirm = async (id: string) => {
+  const handleRequestTopUp = async (id: string, creditedAmount: number, shortfallAmount: number) => {
     const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
-    const total = getBookingTotal(booking);
+    if (!booking || creditedAmount <= 0 || shortfallAmount <= 0) return;
     try {
+      const autoNote = verificationNote.trim() || `Credited ₱${creditedAmount.toLocaleString()}; requested ₱${shortfallAmount.toLocaleString()} top-up`;
+      const { patch } = buildReceiptVerificationPatch(booking, creditedAmount, autoNote);
+      const topUpPatch = {
+        ...patch,
+        topUpRequestedAmount: shortfallAmount,
+        topUpRequestNote: autoNote,
+        topUpRequestedAt: serverTimestamp(),
+      };
+      await updateDoc(doc(db, 'bookings', id), topUpPatch);
+      setSelectedBooking((prev: any) =>
+        prev?.id === id ? { ...prev, ...topUpPatch, receiptVerifiedAt: new Date() } : prev
+      );
+      setVerificationNote('');
+      toast.success(`Credited ₱${creditedAmount.toLocaleString()} & requested ₱${shortfallAmount.toLocaleString()} top-up from guest`);
+    } catch (err) {
+      toast.error('Failed to request top-up');
+    }
+  };
+
+  const handleResolveOverpayment = async (id: string, resolution: 'refunded' | 'applied_credit') => {
+    try {
+      const patch = {
+        overpaymentStatus: resolution,
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(doc(db, 'bookings', id), patch);
+      setSelectedBooking((prev: any) => prev?.id === id ? { ...prev, ...patch } : prev);
+      toast.success(
+        resolution === 'refunded'
+          ? 'Overpayment marked as refunded to guest'
+          : 'Overpayment marked as applied guest credit'
+      );
+    } catch (err) {
+      toast.error('Failed to update overpayment status');
+    }
+  };
+
+  const handleVerifyAndConfirm = async (id: string, verifiedAmountInput?: number) => {
+    const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
+    if (!booking) return;
+    try {
+      const { patch: verifyPatch, amountToCredit, newBalance, overpaymentCredit, isFullyPaid } = buildReceiptVerificationPatch(booking, verifiedAmountInput);
       const patch: any = {
-        paymentStatus: 'VERIFIED',
-        amountPaid: total,
-        remainingBalance: 0,
-        receiptVerifiedAt: serverTimestamp(),
-        receiptVerifiedBy: 'operator',
-        status: 'confirmed',
+        ...verifyPatch,
+        status: booking.status === 'pending' ? 'confirmed' : booking.status,
       };
       if (
         booking &&
@@ -272,8 +407,15 @@ export default function DininggasanDashboard() {
         }
       }
       await updateDoc(doc(db, 'bookings', id), patch);
-      setSelectedBooking((prev: any) => prev?.id === id ? { ...prev, ...patch } : prev);
-      toast.success(patch.roomNumber ? `Verified & Confirmed · Room(s) ${patch.roomNumber}` : 'Receipt verified & booking confirmed!');
+      setSelectedBooking((prev: any) => prev?.id === id ? { ...prev, ...patch, receiptVerifiedAt: new Date() } : prev);
+      setVerificationNote('');
+      toast.success(
+        overpaymentCredit > 0
+          ? `Verified & Confirmed · Overpayment credit ₱${overpaymentCredit.toLocaleString()} flagged`
+          : isFullyPaid
+          ? (patch.roomNumber ? `Verified & Confirmed · Room(s) ${patch.roomNumber}` : 'Receipt verified & booking confirmed!')
+          : `Downpayment ₱${amountToCredit.toLocaleString()} verified & confirmed · Balance ₱${newBalance.toLocaleString()}`
+      );
     } catch (err) {
       toast.error('Failed to verify and confirm booking');
     }
@@ -471,6 +613,50 @@ export default function DininggasanDashboard() {
     }
   };
 
+  const handleCollectBalanceAndCheckIn = async (id: string) => {
+    const booking = selectedBooking?.id === id ? selectedBooking : bookings.find(b => b.id === id);
+    if (!booking) return;
+    const total = getBookingTotal(booking);
+    const prevPaid = getBookingAmountPaid(booking);
+    const remaining = Math.max(0, total - prevPaid);
+    setRecordingPayment(true);
+    try {
+      const existingHistory: PaymentHistoryEntry[] = Array.isArray(booking.paymentHistory)
+        ? booking.paymentHistory
+        : [];
+      const newEntry: PaymentHistoryEntry = {
+        amount: remaining,
+        method: walkInPayMethod,
+        referenceNumber: walkInPayRef.trim() || null,
+        type: prevPaid > 0 ? 'balance' : 'full',
+        percent: total > 0 ? Math.round((remaining / total) * 100) : null,
+        recordedAt: new Date().toISOString(),
+        recordedBy: user?.email || 'operator',
+      };
+      const patch: any = {
+        status: 'checked_in',
+        checkedInAt: serverTimestamp(),
+        paymentStatus: 'PAID',
+        amountPaid: total,
+        remainingBalance: 0,
+        paymentMethod: walkInPayMethod,
+        paymentReferenceNumber: walkInPayRef.trim() || null,
+        paymentHistory: remaining > 0 ? [...existingHistory, newEntry] : existingHistory,
+        paidAt: serverTimestamp(),
+        paidBy: user?.email || 'operator',
+      };
+      await updateDoc(doc(db, 'bookings', id), patch);
+      await setOccupancyStatus(id, 'checked_in');
+      setSelectedBooking((prev: any) => prev?.id === id ? { ...prev, ...patch } : prev);
+      setWalkInPayRef('');
+      toast.success(`Collected ₱${remaining.toLocaleString()} balance & marked Checked In`);
+    } catch (err) {
+      toast.error('Failed to collect balance and check in');
+    } finally {
+      setRecordingPayment(false);
+    }
+  };
+
   const handleCheckedOut = async (id: string) => {
     if (!window.confirm('Mark this booking as checked out? The record is kept and the room is freed.')) return;
     try {
@@ -657,7 +843,8 @@ export default function DininggasanDashboard() {
 
   const bookedRooms = bookings.filter(b => b.status === 'confirmed' || b.status === 'checked_in').length;
   const pendingRooms = bookings.filter(b => b.status === 'pending').length;
-  const receiptsReadyCount = bookings.filter(b => b.status === 'pending' && b.receiptImageUrl && b.paymentStatus !== 'VERIFIED').length;
+  const receiptsReadyCount = bookings.filter(b => b.status !== 'cancelled' && hasUnverifiedReceipt(b)).length;
+  const withBalanceCount = bookings.filter(b => b.status !== 'cancelled' && b.paymentStatus === 'PARTIAL' && getBookingBalance(b) > 0).length;
   const totalRevenue = bookings
     .filter(b => b.paymentStatus === 'PAID' || b.paymentStatus === 'VERIFIED' || b.paymentStatus === 'PARTIAL')
     .reduce((s, b) => s + getBookingAmountPaid(b), 0);
@@ -676,8 +863,9 @@ export default function DininggasanDashboard() {
     const matchesCategory = filterCategory === 'all' ||
                             (filterCategory === 'event' && isEvent) ||
                             (filterCategory === 'room' && !isEvent);
-    const matchesReceipts = !filterReceiptsOnly || (b.status === 'pending' && !!b.receiptImageUrl && b.paymentStatus !== 'VERIFIED');
-    return matchesSearch && matchesStatus && matchesCategory && matchesReceipts;
+    const matchesReceipts = !filterReceiptsOnly || (b.status !== 'cancelled' && hasUnverifiedReceipt(b));
+    const matchesBalance = !filterBalanceOnly || (b.status !== 'cancelled' && b.paymentStatus === 'PARTIAL' && getBookingBalance(b) > 0);
+    return matchesSearch && matchesStatus && matchesCategory && matchesReceipts && matchesBalance;
   });
 
   const statusCounts = {
@@ -708,10 +896,11 @@ export default function DininggasanDashboard() {
     setFilterStatus('all');
     setFilterCategory('all');
     setFilterReceiptsOnly(false);
+    setFilterBalanceOnly(false);
     setCurrentPage(1);
   };
 
-  const hasActiveFilters = !!searchTerm.trim() || filterStatus !== 'all' || filterCategory !== 'all' || filterReceiptsOnly;
+  const hasActiveFilters = !!searchTerm.trim() || filterStatus !== 'all' || filterCategory !== 'all' || filterReceiptsOnly || filterBalanceOnly;
 
   const sortedBookings = [...filteredBookings].sort((a, b) => {
     if (sortBy === 'date') return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime();
@@ -1182,13 +1371,14 @@ export default function DininggasanDashboard() {
                       { id: 'checked_out', label: 'Checked Out', count: statusCounts.checked_out },
                       { id: 'cancelled', label: 'Cancelled', count: statusCounts.cancelled },
                     ] as const).map(tab => {
-                      const active = filterStatus === tab.id && !filterReceiptsOnly;
+                      const active = filterStatus === tab.id && !filterReceiptsOnly && !filterBalanceOnly;
                       return (
                         <button
                           key={tab.id}
                           onClick={() => {
                             setFilterStatus(tab.id);
                             setFilterReceiptsOnly(false);
+                            setFilterBalanceOnly(false);
                             setCurrentPage(1);
                           }}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
@@ -1206,6 +1396,27 @@ export default function DininggasanDashboard() {
                         </button>
                       );
                     })}
+                    {withBalanceCount > 0 && (
+                      <button
+                        onClick={() => {
+                          setFilterBalanceOnly(v => !v);
+                          setFilterReceiptsOnly(false);
+                          setCurrentPage(1);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                          filterBalanceOnly
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
+                        }`}
+                      >
+                        <span>Has Balance</span>
+                        <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                          filterBalanceOnly ? 'bg-white/20 text-white' : 'bg-amber-200/80 text-amber-900'
+                        }`}>
+                          {withBalanceCount}
+                        </span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Category, Sort, Export */}
@@ -1316,7 +1527,7 @@ export default function DininggasanDashboard() {
                       ) : (
                         paginatedBookings.map((booking) => {
                           const isEvent = booking.bookingCategory === 'event';
-                          const hasReceiptToVerify = booking.status === 'pending' && booking.receiptImageUrl && booking.paymentStatus !== 'VERIFIED';
+                          const hasReceiptToVerify = booking.status !== 'cancelled' && hasUnverifiedReceipt(booking);
                           const initials = (booking.touristName || 'G')
                             .split(' ')
                             .slice(0, 2)
@@ -1522,23 +1733,71 @@ export default function DininggasanDashboard() {
 
             <div className="p-6 space-y-5">
               {/* 1. PRIMARY NEXT ACTION (Always surfaced first) */}
-              {selectedBooking.status === 'pending' && selectedBooking.receiptImageUrl && selectedBooking.paymentStatus !== 'VERIFIED' && (() => {
+              {selectedBooking.status !== 'cancelled' && hasUnverifiedReceipt(selectedBooking) && (() => {
                 const extracted = selectedBooking.receiptExtracted;
-                const expectedTotal = selectedBooking.totalPrice || selectedBooking.amount || 0;
+                const expectedTotal = getBookingTotal(selectedBooking);
+                const alreadyPaid = getBookingAmountPaid(selectedBooking);
+                const remaining = getBookingBalance(selectedBooking);
+                const expectedDp =
+                  selectedBooking.paymentOption === 'downpayment' && selectedBooking.expectedDownpayment > 0 && alreadyPaid === 0
+                    ? Math.min(remaining, Math.round(selectedBooking.expectedDownpayment))
+                    : null;
+                const expectedTarget =
+                  selectedBooking.topUpRequestedAmount > 0
+                    ? Math.min(remaining, Math.round(selectedBooking.topUpRequestedAmount))
+                    : expectedDp || remaining;
                 const refNum = selectedBooking.receiptReferenceNumber || extracted?.referenceNumber || '';
                 const sender = selectedBooking.receiptSenderName || extracted?.senderName || '';
                 const extractedAmt = typeof extracted?.amount === 'number' ? extracted.amount : null;
-                const amountMatches = extractedAmt !== null ? Math.abs(extractedAmt - expectedTotal) < 1 : null;
+                const duplicateRefMatch = findDuplicateReceiptReference(bookings, selectedBooking.id, refNum);
+                const mismatch = classifyReceiptMismatch(extractedAmt, expectedTarget, remaining, alreadyPaid);
+
+                const verifiedAmtNum = Math.round(Number(verifiedReceiptAmountInput) || 0);
+                const verifiedAmtValid = verifiedAmtNum > 0;
+                const balanceAfterVerify = Math.max(0, remaining - (verifiedAmtValid ? verifiedAmtNum : 0));
+                const overpaymentAfterVerify = Math.max(0, (verifiedAmtValid ? verifiedAmtNum : 0) - remaining);
+                const shortfallFromTarget = verifiedAmtValid && verifiedAmtNum < expectedTarget
+                  ? expectedTarget - verifiedAmtNum
+                  : 0;
 
                 return (
                   <div className="border-2 border-emerald-200 bg-emerald-50/70 rounded-xl p-4 space-y-3.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div>
-                        <p className="text-sm font-bold text-emerald-950">Payment Receipt Ready</p>
-                        <p className="text-[11px] text-emerald-700">Click image to zoom · Verify &amp; confirm in one step</p>
+                        <p className="text-sm font-bold text-emerald-950">
+                          {selectedBooking.topUpRequestedAmount > 0
+                            ? 'Top-Up Receipt Ready'
+                            : alreadyPaid > 0
+                            ? 'Balance Payment Receipt Ready'
+                            : expectedDp
+                            ? 'Downpayment Receipt Ready'
+                            : 'Payment Receipt Ready'}
+                        </p>
+                        <p className="text-[11px] text-emerald-700">
+                          {selectedBooking.topUpRequestedAmount > 0
+                            ? `Requested top-up: ₱${Math.round(selectedBooking.topUpRequestedAmount).toLocaleString()} · Paid ₱${alreadyPaid.toLocaleString()} so far`
+                            : expectedDp
+                            ? `Guest chose downpayment (₱${expectedDp.toLocaleString()} of ₱${expectedTotal.toLocaleString()})`
+                            : alreadyPaid > 0
+                            ? `Paid ₱${alreadyPaid.toLocaleString()} · Remaining ₱${remaining.toLocaleString()}`
+                            : 'Click image to zoom · Verify & confirm in one step'}
+                        </p>
                       </div>
-                      <span className="text-base font-extrabold text-emerald-900">₱{expectedTotal.toLocaleString()}</span>
+                      <span className="text-base font-extrabold text-emerald-900">
+                        ₱{expectedTarget.toLocaleString()}
+                      </span>
                     </div>
+
+                    {/* Duplicate Reference # Warning */}
+                    {duplicateRefMatch && (
+                      <div className="rounded-xl bg-red-50 border-2 border-red-300 px-3.5 py-2.5 text-xs text-red-900 space-y-0.5">
+                        <p className="font-bold text-red-800">⚠ Duplicate Reference # Detected</p>
+                        <p className="text-[11px] text-red-700">
+                          Ref <span className="font-mono font-bold">{refNum}</span> was already used on booking{' '}
+                          <span className="font-mono font-bold">#{duplicateRefMatch.id.slice(0, 8)}</span> ({duplicateRefMatch.touristName} · {duplicateRefMatch.date}). Double-check your bank statement before verifying.
+                        </p>
+                      </div>
+                    )}
 
                     {/* Extracted / Customer Payment Metadata */}
                     <div className="bg-white rounded-xl border border-emerald-200/80 p-3 space-y-2 text-xs">
@@ -1592,14 +1851,17 @@ export default function DininggasanDashboard() {
                             <span className="font-bold text-gray-900">
                               {extractedAmt !== null ? `₱${extractedAmt.toLocaleString()}` : (scanningReceipt ? 'Reading...' : '—')}
                             </span>
-                            {amountMatches === true && (
-                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                Match ✓
-                              </span>
-                            )}
-                            {amountMatches === false && (
-                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                                Mismatch ⚠
+                            {extractedAmt !== null && (
+                              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                mismatch.tone === 'emerald'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : mismatch.tone === 'blue'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : mismatch.tone === 'amber'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}>
+                                {mismatch.badge}
                               </span>
                             )}
                           </div>
@@ -1618,6 +1880,120 @@ export default function DininggasanDashboard() {
                             <p className="text-[10px] text-gray-400 font-semibold">Transfer Date</p>
                             <p className="font-semibold text-gray-800 truncate mt-0.5">{extracted.dateTime}</p>
                           </div>
+                        )}
+                      </div>
+
+                      {/* Smart Mismatch Guidance Callout */}
+                      {extractedAmt !== null && mismatch.status !== 'exact' && mismatch.status !== 'dp_exact' && (
+                        <div className={`rounded-lg px-2.5 py-2 text-[11px] flex items-start justify-between gap-2 ${
+                          mismatch.tone === 'blue'
+                            ? 'bg-blue-50 border border-blue-200 text-blue-900'
+                            : mismatch.tone === 'amber'
+                            ? 'bg-amber-50 border border-amber-200 text-amber-900'
+                            : 'bg-emerald-50 border border-emerald-200 text-emerald-900'
+                        }`}>
+                          <span>{mismatch.detail}</span>
+                          {mismatch.suggestedAmount && mismatch.suggestedAmount !== verifiedAmtNum && (
+                            <button
+                              type="button"
+                              onClick={() => setVerifiedReceiptAmountInput(String(mismatch.suggestedAmount))}
+                              className="px-2 py-1 rounded-md bg-white border border-current/20 font-bold text-[10px] shrink-0 hover:opacity-80"
+                            >
+                              Use ₱{mismatch.suggestedAmount.toLocaleString()}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Editable Verified Amount (handles downpayments, off-amount transfers, bank fees, or overpayments) */}
+                    <div className="bg-white rounded-xl border border-emerald-200/80 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <label className="text-[11px] font-bold text-slate-700">
+                          Verified Amount Received (₱)
+                        </label>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {expectedDp && expectedDp < remaining && (
+                            <button
+                              type="button"
+                              onClick={() => setVerifiedReceiptAmountInput(String(expectedDp))}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                verifiedAmtNum === expectedDp
+                                  ? 'bg-emerald-700 border-emerald-700 text-white'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              DP ₱{expectedDp.toLocaleString()}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setVerifiedReceiptAmountInput(String(remaining))}
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                              verifiedAmtNum === remaining
+                                ? 'bg-emerald-700 border-emerald-700 text-white'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            {alreadyPaid > 0 ? `Balance ₱${remaining.toLocaleString()}` : `Full ₱${remaining.toLocaleString()}`}
+                          </button>
+                          {extractedAmt && extractedAmt > 0 && Math.round(extractedAmt) !== remaining && Math.round(extractedAmt) !== expectedDp && (
+                            <button
+                              type="button"
+                              onClick={() => setVerifiedReceiptAmountInput(String(Math.round(extractedAmt)))}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                verifiedAmtNum === Math.round(extractedAmt)
+                                  ? 'bg-emerald-700 border-emerald-700 text-white'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              Scanned ₱{Math.round(extractedAmt).toLocaleString()}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-gray-500">₱</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={verifiedReceiptAmountInput}
+                          onChange={e => setVerifiedReceiptAmountInput(e.target.value)}
+                          className="flex-1 px-3 py-1.5 border border-gray-200 rounded-lg text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={verificationNote}
+                        onChange={e => setVerificationNote(e.target.value)}
+                        placeholder="Verification note (optional — e.g. 'Excluded ₱15 InstaPay fee' or 'Short ₱400')"
+                        className="w-full px-3 py-1.5 bg-slate-50 border border-gray-200 rounded-lg text-[11px] focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                      <div className="flex items-center justify-between text-[11px] flex-wrap gap-1">
+                        {!verifiedAmtValid ? (
+                          <span className="text-red-600 font-semibold">
+                            Enter a verified amount greater than ₱0
+                          </span>
+                        ) : overpaymentAfterVerify > 0 ? (
+                          <>
+                            <span className="text-slate-600">
+                              Credits: <strong className="text-emerald-700">₱{verifiedAmtNum.toLocaleString()}</strong> (Paid in full)
+                            </span>
+                            <span className="text-blue-700 font-bold">
+                              Overpayment credit: +₱{overpaymentAfterVerify.toLocaleString()} (refund/credit at check-in)
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-slate-600">
+                              Credits: <strong className="text-emerald-700">₱{verifiedAmtNum.toLocaleString()}</strong>
+                            </span>
+                            <span className="text-slate-600">
+                              Remaining after: <strong className={balanceAfterVerify > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                                {balanceAfterVerify > 0 ? `₱${balanceAfterVerify.toLocaleString()} (on arrival)` : 'Settled (₱0)'}
+                              </strong>
+                            </span>
+                          </>
                         )}
                       </div>
                     </div>
@@ -1648,10 +2024,20 @@ export default function DininggasanDashboard() {
                       <div className="space-y-2">
                         <div className="flex gap-2">
                           <button
-                            onClick={() => handleVerifyAndConfirm(selectedBooking.id)}
-                            className="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-all flex items-center justify-center gap-1.5 shadow-xs"
+                            disabled={!verifiedAmtValid}
+                            onClick={() =>
+                              selectedBooking.status === 'pending'
+                                ? handleVerifyAndConfirm(selectedBooking.id, verifiedAmtNum)
+                                : handleVerifyReceipt(selectedBooking.id, verifiedAmtNum)
+                            }
+                            className="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-all flex items-center justify-center gap-1.5 shadow-xs disabled:opacity-40"
                           >
-                            <UilCheckCircle size="16" /> Verify &amp; Confirm
+                            <UilCheckCircle size="16" />
+                            {selectedBooking.status === 'pending'
+                              ? (balanceAfterVerify > 0
+                                  ? `Verify ₱${verifiedAmtNum.toLocaleString()} & Confirm`
+                                  : 'Verify & Confirm')
+                              : `Verify ₱${verifiedAmtNum.toLocaleString()} Payment`}
                           </button>
                           <button
                             onClick={() => setShowRejectForm(true)}
@@ -1660,13 +2046,27 @@ export default function DininggasanDashboard() {
                             <UilTimes size="16" /> Reject
                           </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleVerifyReceipt(selectedBooking.id)}
-                          className="w-full py-1.5 text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 hover:underline"
-                        >
-                          Verify payment only (confirm later)
-                        </button>
+
+                        {shortfallFromTarget > 0 && selectedBooking.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRequestTopUp(selectedBooking.id, verifiedAmtNum, shortfallFromTarget)}
+                            className="w-full py-2 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-bold transition-colors"
+                          >
+                            Credit ₱{verifiedAmtNum.toLocaleString()} &amp; Request ₱{shortfallFromTarget.toLocaleString()} Top-Up (Keep Pending)
+                          </button>
+                        )}
+
+                        {selectedBooking.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={!verifiedAmtValid}
+                            onClick={() => handleVerifyReceipt(selectedBooking.id, verifiedAmtNum)}
+                            className="w-full py-1.5 text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 hover:underline disabled:opacity-40"
+                          >
+                            Verify ₱{verifiedAmtValid ? verifiedAmtNum.toLocaleString() : 0} payment only (confirm later)
+                          </button>
+                        )}
                       </div>
                     ) : (
                       /* Structured Rejection Reason Panel */
@@ -1750,7 +2150,7 @@ export default function DininggasanDashboard() {
               {/* Walk-In / Front-Desk Payment & Downpayment Recording Card */}
               {selectedBooking.status !== 'cancelled' &&
                 getBookingBalance(selectedBooking) > 0 &&
-                !(selectedBooking.status === 'pending' && selectedBooking.receiptImageUrl && selectedBooking.paymentStatus !== 'PARTIAL') && (() => {
+                !hasUnverifiedReceipt(selectedBooking) && (() => {
                   const total = getBookingTotal(selectedBooking);
                   const alreadyPaid = getBookingAmountPaid(selectedBooking);
                   const remaining = getBookingBalance(selectedBooking);
@@ -1980,20 +2380,59 @@ export default function DininggasanDashboard() {
                 </div>
               )}
 
-              {selectedBooking.status === 'confirmed' && (
-                <div className="border-2 border-emerald-200 bg-emerald-50/70 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-bold text-emerald-900">Ready for Arrival</p>
-                    <p className="text-xs text-emerald-700">Mark the guest as checked in once they arrive at the desk.</p>
+              {selectedBooking.status === 'confirmed' && (() => {
+                const unpaidBalance = getBookingBalance(selectedBooking);
+                return (
+                  <div className={`border-2 rounded-xl p-4 space-y-3 ${
+                    unpaidBalance > 0 ? 'border-amber-200 bg-amber-50/70' : 'border-emerald-200 bg-emerald-50/70'
+                  }`}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <p className={`text-sm font-bold ${unpaidBalance > 0 ? 'text-amber-950' : 'text-emerald-900'}`}>
+                          {unpaidBalance > 0
+                            ? `Ready for Arrival · ₱${unpaidBalance.toLocaleString()} Balance Due`
+                            : 'Ready for Arrival'}
+                        </p>
+                        <p className={`text-xs ${unpaidBalance > 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
+                          {unpaidBalance > 0
+                            ? `Guest paid ₱${getBookingAmountPaid(selectedBooking).toLocaleString()} downpayment. Collect the remaining balance on check-in.`
+                            : 'Mark the guest as checked in once they arrive at the desk.'}
+                        </p>
+                      </div>
+                      {unpaidBalance <= 0 && (
+                        <button
+                          onClick={() => handleCheckIn(selectedBooking.id)}
+                          className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-all flex items-center justify-center gap-1.5 shrink-0"
+                        >
+                          <UilCheckCircle size="16" /> Mark Checked In
+                        </button>
+                      )}
+                    </div>
+                    {unpaidBalance > 0 && (
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <button
+                          type="button"
+                          disabled={recordingPayment}
+                          onClick={() => handleCollectBalanceAndCheckIn(selectedBooking.id)}
+                          className="flex-1 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        >
+                          <UilCheckCircle size="15" />
+                          {recordingPayment
+                            ? 'Processing...'
+                            : `Collect ₱${unpaidBalance.toLocaleString()} (${walkInPayMethod.replace('_', ' ')}) & Check In`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCheckIn(selectedBooking.id)}
+                          className="px-4 py-2.5 rounded-lg bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 font-semibold text-xs transition-all shrink-0"
+                        >
+                          Check In Without Settling
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <button
-                    onClick={() => handleCheckIn(selectedBooking.id)}
-                    className="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-all flex items-center justify-center gap-1.5 shrink-0"
-                  >
-                    <UilCheckCircle size="16" /> Mark Checked In
-                  </button>
-                </div>
-              )}
+                );
+              })()}
 
               {selectedBooking.status === 'checked_in' && (
                 <div className="border-2 border-slate-200 bg-slate-50 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2124,6 +2563,7 @@ export default function DininggasanDashboard() {
                 {(() => {
                   const paidAmt = getBookingAmountPaid(selectedBooking);
                   const balanceAmt = getBookingBalance(selectedBooking);
+                  const overpayAmt = getBookingOverpayment(selectedBooking);
                   return (
                     <>
                       <div className="flex justify-between items-center text-xs">
@@ -2139,6 +2579,36 @@ export default function DininggasanDashboard() {
                           {balanceAmt > 0 ? `₱${balanceAmt.toLocaleString()}` : 'Settled (₱0)'}
                         </span>
                       </div>
+                      {overpayAmt > 0 && (
+                        <div className="rounded-lg bg-blue-50 border border-blue-200 p-2.5 space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-blue-900">
+                              Overpayment Credit: ₱{overpayAmt.toLocaleString()}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                              {selectedBooking.overpaymentStatus === 'applied_credit' ? 'Applied Credit' : 'Refund / Credit Due'}
+                            </span>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleResolveOverpayment(selectedBooking.id, 'refunded')}
+                              className="flex-1 py-1.5 px-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold transition-colors"
+                            >
+                              Mark Refunded
+                            </button>
+                            {selectedBooking.overpaymentStatus !== 'applied_credit' && (
+                              <button
+                                type="button"
+                                onClick={() => handleResolveOverpayment(selectedBooking.id, 'applied_credit')}
+                                className="flex-1 py-1.5 px-2.5 rounded-lg bg-white border border-blue-300 text-blue-800 hover:bg-blue-100 text-[11px] font-bold transition-colors"
+                              >
+                                Apply as Stay Credit
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </>
                   );
                 })()}
@@ -2146,24 +2616,40 @@ export default function DininggasanDashboard() {
                   <div className="pt-2.5 border-t border-gray-200 space-y-1.5">
                     <p className="text-[11px] font-bold uppercase tracking-wide text-gray-500">Payment History</p>
                     {selectedBooking.paymentHistory.map((p: PaymentHistoryEntry, idx: number) => (
-                      <div key={idx} className="flex items-center justify-between gap-2 text-xs bg-white border border-gray-200/80 rounded-lg px-2.5 py-1.5">
-                        <div className="min-w-0">
-                          <span className="font-semibold text-gray-800 capitalize">
-                            {p.type === 'downpayment'
-                              ? `Downpayment${p.percent ? ` (${p.percent}%)` : ''}`
-                              : p.type === 'balance'
-                              ? 'Balance Settlement'
-                              : p.type === 'full'
-                              ? 'Full Payment'
-                              : 'Partial Payment'}
-                          </span>
-                          <span className="text-gray-400 mx-1">·</span>
-                          <span className="text-gray-600 capitalize">{(p.method || '').replace('_', ' ')}</span>
-                          {p.referenceNumber && (
-                            <span className="text-gray-500 font-mono text-[11px] ml-1.5">#{p.referenceNumber}</span>
-                          )}
+                      <div key={idx} className="text-xs bg-white border border-gray-200/80 rounded-lg px-2.5 py-2 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-semibold text-gray-800 capitalize">
+                              {p.type === 'downpayment'
+                                ? `Downpayment${p.percent ? ` (${p.percent}%)` : ''}`
+                                : p.type === 'balance'
+                                ? 'Balance Settlement'
+                                : p.type === 'full'
+                                ? 'Full Payment'
+                                : 'Partial Payment'}
+                            </span>
+                            <span className="text-gray-400 mx-1">·</span>
+                            <span className="text-gray-600 capitalize">{(p.method || '').replace('_', ' ')}</span>
+                            {p.referenceNumber && (
+                              <span className="text-gray-500 font-mono text-[11px] ml-1.5">#{p.referenceNumber}</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {p.receiptImageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setZoomedReceiptUrl(p.receiptImageUrl || null)}
+                                className="text-[10px] font-bold text-emerald-700 hover:underline"
+                              >
+                                Receipt
+                              </button>
+                            )}
+                            <span className="font-bold text-emerald-700">+₱{(p.amount || 0).toLocaleString()}</span>
+                          </div>
                         </div>
-                        <span className="font-bold text-emerald-700 shrink-0">+₱{(p.amount || 0).toLocaleString()}</span>
+                        {p.note && (
+                          <p className="text-[11px] text-gray-500 italic">{p.note}</p>
+                        )}
                       </div>
                     ))}
                   </div>

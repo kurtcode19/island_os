@@ -10,6 +10,8 @@ interface ReceiptUploadPanelProps {
   bookingId: string;
   amount: number;
   serviceName?: string;
+  paymentLabel?: string;
+  receiptType?: 'downpayment' | 'full' | 'balance';
   showBankDetails?: boolean;
   onUploaded?: () => void;
 }
@@ -18,6 +20,8 @@ export default function ReceiptUploadPanel({
   bookingId,
   amount,
   serviceName,
+  paymentLabel,
+  receiptType = 'full',
   showBankDetails = true,
   onUploaded,
 }: ReceiptUploadPanelProps) {
@@ -56,9 +60,11 @@ export default function ReceiptUploadPanel({
         receiptSenderName: senderName.trim() || null,
         receiptUploadedAt: serverTimestamp(),
         receiptUploadedBy: 'customer',
+        receiptVerifiedAt: null,
         receiptRejectedAt: null,
         receiptRejectionReason: null,
         receiptExtracted: null,
+        pendingReceiptType: receiptType,
       });
       setUploadedDone(true);
       toast.success('Receipt submitted! Front desk will verify it shortly.');
@@ -130,7 +136,7 @@ export default function ReceiptUploadPanel({
 
               <div className="flex items-center justify-between gap-2 bg-white border border-slate-200/80 rounded-xl px-3.5 py-2">
                 <div className="min-w-0">
-                  <p className="text-[10px] font-semibold text-slate-400 uppercase">Exact Amount</p>
+                  <p className="text-[10px] font-semibold text-slate-400 uppercase">{paymentLabel || 'Exact Amount'}</p>
                   <p className="text-xs font-extrabold text-[#8b7355]">₱{(amount || 0).toLocaleString()}</p>
                 </div>
                 <button

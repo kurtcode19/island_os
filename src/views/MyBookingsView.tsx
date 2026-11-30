@@ -30,7 +30,14 @@ import ReviewForm from '../components/shared/ReviewForm';
 import ReceiptUploadPanel from '../components/shared/ReceiptUploadPanel';
 import { requestCancellation, processRefundEligibility } from '../lib/refundService';
 import { QRCodeSVG } from 'qrcode.react';
-import { LANDBANK_DETAILS, copyToClipboard } from '../lib/paymentUtils';
+import {
+  LANDBANK_DETAILS,
+  copyToClipboard,
+  getBookingTotal,
+  getBookingAmountPaid,
+  getBookingBalance,
+  getBookingOverpayment,
+} from '../lib/paymentUtils';
 
 export default function MyBookingsView() {
   const { user, login } = useAuth();
@@ -101,7 +108,7 @@ export default function MyBookingsView() {
 
   const getProgressStep = (b: any) => {
     if (b.status === 'confirmed' || b.status === 'checked_in' || b.status === 'checked_out') return 3;
-    if (b.receiptImageUrl || b.paymentStatus === 'VERIFIED' || b.paymentStatus === 'PAID') return 2;
+    if (b.receiptImageUrl || b.paymentStatus === 'VERIFIED' || b.paymentStatus === 'PAID' || b.paymentStatus === 'PARTIAL') return 2;
     return 1;
   };
 
@@ -151,7 +158,7 @@ export default function MyBookingsView() {
 
   const confirmedCount = bookings.filter(b => b.status === 'confirmed' || b.status === 'checked_in').length;
   const actionNeededCount = bookings.filter(
-    b => b.status === 'pending' && !b.receiptImageUrl && b.paymentStatus !== 'PAID' && b.paymentStatus !== 'VERIFIED'
+    b => b.status === 'pending' && !b.receiptImageUrl && b.paymentStatus !== 'PAID' && b.paymentStatus !== 'VERIFIED' && b.paymentStatus !== 'PARTIAL'
   ).length;
 
   const filteredBookings = bookings.filter(b => {
@@ -264,11 +271,25 @@ export default function MyBookingsView() {
           <div className="space-y-5">
             {filteredBookings.map((booking) => {
               const Icon = getServiceIcon(booking.serviceType);
-              const totalAmount = booking.totalPrice || booking.amount || 0;
+              const totalAmount = getBookingTotal(booking);
+              const paidAmount = getBookingAmountPaid(booking);
+              const remainingBalance = getBookingBalance(booking);
+              const overpaymentCredit = getBookingOverpayment(booking);
+              const topUpRequested = Number(booking.topUpRequestedAmount || 0);
+              const isDownpaymentOption = booking.paymentOption === 'downpayment' && booking.expectedDownpayment > 0 && paidAmount === 0;
+              const amountDueNow = topUpRequested > 0
+                ? topUpRequested
+                : paidAmount > 0
+                ? remainingBalance
+                : isDownpaymentOption
+                ? Math.min(totalAmount, Math.round(booking.expectedDownpayment))
+                : totalAmount;
               const step = getProgressStep(booking);
+              const hasPendingReceipt = Boolean(booking.receiptImageUrl) && !booking.receiptVerifiedAt && booking.paymentStatus !== 'VERIFIED' && booking.paymentStatus !== 'PAID';
               const isRejected = booking.status === 'pending' && !booking.receiptImageUrl && Boolean(booking.receiptRejectedAt);
-              const isAwaitingPayment = booking.status === 'pending' && !booking.receiptImageUrl && booking.paymentStatus !== 'PAID' && booking.paymentStatus !== 'VERIFIED';
-              const isUnderReview = booking.status === 'pending' && Boolean(booking.receiptImageUrl) && booking.paymentStatus !== 'VERIFIED';
+              const isTopUpPending = booking.status === 'pending' && topUpRequested > 0 && !hasPendingReceipt;
+              const isAwaitingPayment = booking.status === 'pending' && !hasPendingReceipt && !isTopUpPending && booking.paymentStatus !== 'PAID' && booking.paymentStatus !== 'VERIFIED' && booking.paymentStatus !== 'PARTIAL';
+              const isUnderReview = booking.status !== 'cancelled' && hasPendingReceipt;
 
               return (
                 <motion.div
@@ -312,6 +333,16 @@ export default function MyBookingsView() {
                       <div className="flex sm:flex-col items-center sm:items-end justify-between border-t md:border-t-0 pt-3 md:pt-0 border-gray-100 shrink-0">
                         <span className="text-[11px] font-semibold text-gray-400 uppercase">Total</span>
                         <span className="text-xl font-extrabold text-gray-900">₱{totalAmount.toLocaleString()}</span>
+                        {paidAmount > 0 && remainingBalance > 0 && (
+                          <span className="text-[11px] font-bold text-amber-700 mt-0.5">
+                            Paid ₱{paidAmount.toLocaleString()} · Bal ₱{remainingBalance.toLocaleString()}
+                          </span>
+                        )}
+                        {paidAmount === 0 && isDownpaymentOption && (
+                          <span className="text-[11px] font-bold text-[#8b7355] mt-0.5">
+                            DP Due: ₱{amountDueNow.toLocaleString()}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -374,14 +405,48 @@ export default function MyBookingsView() {
                       </div>
                     )}
 
+                    {/* STATE 1B: Top-Up Requested (Underpayment credited, shortfall needed) */}
+                    {isTopUpPending && (
+                      <div className="rounded-xl bg-amber-50 border border-amber-300 p-4 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-amber-950">
+                              ₱{paidAmount.toLocaleString()} Received · Top-Up of ₱{topUpRequested.toLocaleString()} Needed
+                            </p>
+                            <p className="text-[11px] text-amber-800 mt-0.5">
+                              {booking.topUpRequestNote || `Please transfer the remaining ₱${topUpRequested.toLocaleString()} to complete your required downpayment and upload the receipt below.`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(String(topUpRequested), 'Top-up amount')}
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-[11px] font-bold text-amber-900 shrink-0"
+                          >
+                            Copy ₱{topUpRequested.toLocaleString()}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            onClick={() => setReceiptModalBooking(booking)}
+                            className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                          >
+                            <UilCamera size="14" /> Upload Top-Up Receipt (₱{topUpRequested.toLocaleString()})
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* STATE 2: Pending & Awaiting Payment (First Upload) */}
                     {isAwaitingPayment && !isRejected && (
                       <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-4 space-y-3.5">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <div>
-                            <p className="text-xs font-bold text-amber-950">Step 2: Transfer via {LANDBANK_DETAILS.bankName} & Upload Receipt</p>
+                            <p className="text-xs font-bold text-amber-950">
+                              Step 2: Transfer {isDownpaymentOption ? `₱${amountDueNow.toLocaleString()} Downpayment` : `₱${totalAmount.toLocaleString()}`} via {LANDBANK_DETAILS.bankName} &amp; Upload Receipt
+                            </p>
                             <p className="text-[11px] text-amber-800 mt-0.5">
                               Account: <span className="font-mono font-bold">{LANDBANK_DETAILS.accountNumber}</span> ({LANDBANK_DETAILS.accountName})
+                              {isDownpaymentOption && ` · Remaining ₱${Math.max(0, totalAmount - amountDueNow).toLocaleString()} due on arrival`}
                             </p>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -394,10 +459,10 @@ export default function MyBookingsView() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => copyToClipboard(String(totalAmount), 'Amount')}
+                              onClick={() => copyToClipboard(String(amountDueNow), isDownpaymentOption ? 'Downpayment amount' : 'Amount')}
                               className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-[11px] font-bold text-amber-900 transition-colors"
                             >
-                              Copy ₱{totalAmount.toLocaleString()}
+                              Copy ₱{amountDueNow.toLocaleString()}
                             </button>
                           </div>
                         </div>
@@ -474,38 +539,69 @@ export default function MyBookingsView() {
 
                     {/* STATE 4: Confirmed / Checked In / Paid */}
                     {(booking.status === 'confirmed' || booking.status === 'checked_in' || booking.status === 'checked_out' || booking.ticketCode) && (
-                      <div className="rounded-xl bg-gray-50 border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="flex items-center gap-4">
-                          <div className="bg-white p-2 rounded-xl border border-gray-200 shrink-0">
-                            <QRCodeSVG
-                              value={`${window.location.origin}/my-bookings?booking=${booking.id}`}
-                              size={68}
-                              level="M"
-                            />
+                      <div className="space-y-3">
+                        {remainingBalance > 0 && !isUnderReview && (
+                          <div className="rounded-xl bg-amber-50/80 border border-amber-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="text-xs">
+                              <p className="font-bold text-amber-950">
+                                Downpayment Verified · Balance Due: ₱{remainingBalance.toLocaleString()}
+                              </p>
+                              <p className="text-[11px] text-amber-800 mt-0.5">
+                                Paid ₱{paidAmount.toLocaleString()} of ₱{totalAmount.toLocaleString()}. Pay the remaining balance at check-in or upload a Landbank transfer receipt now.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setReceiptModalBooking(booking)}
+                              className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0 transition-colors"
+                            >
+                              Pay Balance Online
+                            </button>
                           </div>
-                          <div>
-                            <p className="text-xs font-bold text-emerald-700 flex items-center gap-1.5">
-                              <UilCheckCircle size="15" />
-                              {booking.ticketCode ? `Ticket: ${booking.ticketCode}` : 'Booking Confirmed · Ready for Check-In'}
-                            </p>
-                            <p className="text-[11px] text-gray-500 mt-0.5">
-                              Show this QR code at the Dininggasan front desk upon arrival.
+                        )}
+                        {overpaymentCredit > 0 && (
+                          <div className="rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-xs text-blue-900">
+                            <p className="font-bold">Overpayment Credit: ₱{overpaymentCredit.toLocaleString()}</p>
+                            <p className="text-[11px] text-blue-800 mt-0.5">
+                              {booking.overpaymentStatus === 'applied_credit'
+                                ? 'Applied as credit toward your stay.'
+                                : 'You overpaid the booking total — our front desk will refund or apply this as credit at check-in.'}
                             </p>
                           </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            onClick={() => setReviewBookingId(booking.id)}
-                            className="px-3.5 py-2 rounded-lg bg-white border border-amber-200 text-amber-700 hover:bg-amber-50 text-xs font-bold flex items-center gap-1.5 transition-colors"
-                          >
-                            <UilStar size="13" /> Review
-                          </button>
-                          <button
-                            onClick={() => navigate('/')}
-                            className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-                          >
-                            <UilRepeat size="13" /> Book Again
-                          </button>
+                        )}
+                        <div className="rounded-xl bg-gray-50 border border-gray-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                          <div className="flex items-center gap-4">
+                            <div className="bg-white p-2 rounded-xl border border-gray-200 shrink-0">
+                              <QRCodeSVG
+                                value={`${window.location.origin}/my-bookings?booking=${booking.id}`}
+                                size={68}
+                                level="M"
+                              />
+                            </div>
+                            <div>
+                              <p className="text-xs font-bold text-emerald-700 flex items-center gap-1.5">
+                                <UilCheckCircle size="15" />
+                                {booking.ticketCode ? `Ticket: ${booking.ticketCode}` : 'Booking Confirmed · Ready for Check-In'}
+                              </p>
+                              <p className="text-[11px] text-gray-500 mt-0.5">
+                                Show this QR code at the Dininggasan front desk upon arrival.
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              onClick={() => setReviewBookingId(booking.id)}
+                              className="px-3.5 py-2 rounded-lg bg-white border border-amber-200 text-amber-700 hover:bg-amber-50 text-xs font-bold flex items-center gap-1.5 transition-colors"
+                            >
+                              <UilStar size="13" /> Review
+                            </button>
+                            <button
+                              onClick={() => navigate('/')}
+                              className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+                            >
+                              <UilRepeat size="13" /> Book Again
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -552,12 +648,34 @@ export default function MyBookingsView() {
                 </button>
               </div>
               <div className="p-5">
-                <ReceiptUploadPanel
-                  bookingId={receiptModalBooking.id}
-                  amount={receiptModalBooking.totalPrice || receiptModalBooking.amount || 0}
-                  serviceName={receiptModalBooking.serviceName}
-                  onUploaded={() => setTimeout(() => setReceiptModalBooking(null), 900)}
-                />
+                {(() => {
+                  const modalTotal = getBookingTotal(receiptModalBooking);
+                  const modalPaid = getBookingAmountPaid(receiptModalBooking);
+                  const modalBalance = getBookingBalance(receiptModalBooking);
+                  const modalTopUp = Number(receiptModalBooking.topUpRequestedAmount || 0);
+                  const modalIsBalance = modalPaid > 0 && modalBalance > 0;
+                  const modalIsDp =
+                    !modalIsBalance &&
+                    receiptModalBooking.paymentOption === 'downpayment' &&
+                    receiptModalBooking.expectedDownpayment > 0;
+                  const modalDue = modalTopUp > 0
+                    ? modalTopUp
+                    : modalIsBalance
+                    ? modalBalance
+                    : modalIsDp
+                    ? Math.min(modalTotal, Math.round(receiptModalBooking.expectedDownpayment))
+                    : modalTotal;
+                  return (
+                    <ReceiptUploadPanel
+                      bookingId={receiptModalBooking.id}
+                      amount={modalDue}
+                      paymentLabel={modalTopUp > 0 ? 'Top-Up Amount' : modalIsBalance ? 'Remaining Balance' : modalIsDp ? 'Downpayment' : 'Exact Amount'}
+                      receiptType={modalTopUp > 0 || modalIsBalance ? 'balance' : modalIsDp ? 'downpayment' : 'full'}
+                      serviceName={receiptModalBooking.serviceName}
+                      onUploaded={() => setTimeout(() => setReceiptModalBooking(null), 900)}
+                    />
+                  );
+                })()}
               </div>
             </motion.div>
           </div>

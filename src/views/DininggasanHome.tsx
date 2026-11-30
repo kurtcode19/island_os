@@ -7,7 +7,14 @@ import { collection, addDoc, serverTimestamp, onSnapshot, query, orderBy, limit,
 import { toast } from 'sonner';
 import { UilArrowRight, UilCompass, UilBuilding, UilTennisBall, UilMapMarker, UilPhone, UilEnvelopeAlt, UilFacebook, UilCheckCircle, UilArrowLeft, UilCalendarAlt, UilPlus, UilMinus, UilUsersAlt, UilSync, UilBedDouble, UilExclamationCircle, UilTimes, UilSun, UilMoon, UilClock, UilMusic } from '@/icons';
 import { DININGGASAN_IMAGES, DININGGASAN_ROOM_COUNT, DININGGASAN_BUSINESS_ID } from '../data/dininggasanData';
-import { LANDBANK_DETAILS, copyToClipboard } from '../lib/paymentUtils';
+import {
+  LANDBANK_DETAILS,
+  copyToClipboard,
+  DEFAULT_DOWNPAYMENT_POLICY,
+  resolveDownpaymentPolicy,
+  calculateRequiredDownpayment,
+  type DownpaymentPolicy,
+} from '../lib/paymentUtils';
 import ReceiptUploadPanel from '../components/shared/ReceiptUploadPanel';
 import {
   dayKey, overlaps, pickFreeRoomNumber, pickFreeRoomNumbers, getAvailableRoomNumbers, subscribeOccupancy, writeOccupancy, writeOccupancies,
@@ -106,14 +113,20 @@ export default function DininggasanHome() {
   const [roomContactNumber, setRoomContactNumber] = useState('');
   const [purposeOfVisit, setPurposeOfVisit] = useState<'leisure' | 'business' | 'family' | 'transit' | 'other'>('leisure');
   const [roomStatus, setRoomStatus] = useState<'idle' | 'loading' | 'success'>('idle');
-  const [createdRoomBooking, setCreatedRoomBooking] = useState<{ id: string; amount: number; roomNumber: string } | null>(null);
-  const [createdFrBooking, setCreatedFrBooking] = useState<{ id: string; amount: number } | null>(null);
+  const [roomPaymentOption, setRoomPaymentOption] = useState<'downpayment' | 'full'>('downpayment');
+  const [frPaymentOption, setFrPaymentOption] = useState<'downpayment' | 'full'>('downpayment');
+  const [createdRoomBooking, setCreatedRoomBooking] = useState<{ id: string; amount: number; amountDueNow: number; paymentOption: 'downpayment' | 'full'; paymentLabel: string; roomNumber: string } | null>(null);
+  const [createdFrBooking, setCreatedFrBooking] = useState<{ id: string; amount: number; amountDueNow: number; paymentOption: 'downpayment' | 'full'; paymentLabel: string } | null>(null);
   const roomSubmitting = useRef(false);
   const [roomPrice, setRoomPrice] = useState(ROOM_PRICE);
+  const [downpaymentPolicy, setDownpaymentPolicy] = useState<DownpaymentPolicy>(DEFAULT_DOWNPAYMENT_POLICY);
   useEffect(() => {
     const unsub = onSnapshot(doc(db, 'businesses', DININGGASAN_BUSINESS_ID), snap => {
-      const bp = snap.exists() ? snap.data().roomTypes?.[0]?.basePrice : 0;
+      if (!snap.exists()) return;
+      const d = snap.data();
+      const bp = d.roomTypes?.[0]?.basePrice;
       if (bp) setRoomPrice(bp);
+      setDownpaymentPolicy(resolveDownpaymentPolicy(d.downpaymentPolicy));
     }, () => {});
     return () => unsub();
   }, []);
@@ -133,6 +146,13 @@ export default function DininggasanHome() {
 
   const nights = Math.max(1, Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24)));
   const roomTotal = roomPrice * nights * roomCount;
+  const roomDpInfo = useMemo(
+    () => calculateRequiredDownpayment(roomTotal, 'room', downpaymentPolicy),
+    [roomTotal, downpaymentPolicy],
+  );
+  const effectiveRoomPayOption: 'downpayment' | 'full' = roomDpInfo.allowed ? roomPaymentOption : 'full';
+  const roomDueNow = effectiveRoomPayOption === 'downpayment' ? roomDpInfo.amount : roomTotal;
+  const roomBalanceOnArrival = Math.max(0, roomTotal - roomDueNow);
 
   const getRoomTile = (roomNum: string, rangeStart: Date, rangeEnd: Date) => {
     const start = dayKey(rangeStart);
@@ -175,13 +195,24 @@ export default function DininggasanHome() {
         date: `${checkIn.toLocaleDateString()} - ${checkOut.toLocaleDateString()}`,
         checkInTimestamp: Timestamp.fromDate(checkIn), checkOutTimestamp: Timestamp.fromDate(checkOut),
         adults, purposeOfVisit, amount: roomTotal, totalPrice: roomTotal,
+        amountPaid: 0,
+        remainingBalance: roomTotal,
+        paymentOption: effectiveRoomPayOption,
+        expectedDownpayment: effectiveRoomPayOption === 'downpayment' ? roomDpInfo.amount : roomTotal,
         status: 'pending', paymentStatus: 'UNPAID', createdAt: serverTimestamp()
       });
       await writeOccupancies(ref.id, assignedRooms, {
         businessId: 'dininggasan-catarman',
         start, end, status: 'pending', touristUid: user.uid,
       });
-      setCreatedRoomBooking({ id: ref.id, amount: roomTotal, roomNumber });
+      setCreatedRoomBooking({
+        id: ref.id,
+        amount: roomTotal,
+        amountDueNow: roomDueNow,
+        paymentOption: effectiveRoomPayOption,
+        paymentLabel: effectiveRoomPayOption === 'downpayment' ? roomDpInfo.label : 'Full Payment',
+        roomNumber,
+      });
       setRoomStatus('success');
       roomSubmitting.current = false;
       toast.success(roomCount > 1 ? `Booked ${roomCount} rooms (${roomNumber})!` : `Room ${roomNumber} booked!`);
@@ -248,6 +279,16 @@ export default function DininggasanHome() {
     };
   }, [frInferredSlot, frDurationHours, frSelectedAddons]);
 
+  const frDpInfo = useMemo(
+    () => calculateRequiredDownpayment(frPriceBreakdown?.grandTotal || 0, 'event', downpaymentPolicy),
+    [frPriceBreakdown?.grandTotal, downpaymentPolicy],
+  );
+  const effectiveFrPayOption: 'downpayment' | 'full' = frDpInfo.allowed ? frPaymentOption : 'full';
+  const frDueNow = frPriceBreakdown
+    ? (effectiveFrPayOption === 'downpayment' ? frDpInfo.amount : frPriceBreakdown.grandTotal)
+    : 0;
+  const frBalanceOnArrival = frPriceBreakdown ? Math.max(0, frPriceBreakdown.grandTotal - frDueNow) : 0;
+
   const openFunctionRoomModal = (start?: string, end?: string) => {
     if (start) setFrStartTime(start);
     if (end) setFrEndTime(end);
@@ -304,13 +345,23 @@ export default function DininggasanHome() {
         addons,
         amount: frPriceBreakdown.grandTotal,
         totalPrice: frPriceBreakdown.grandTotal,
+        amountPaid: 0,
+        remainingBalance: frPriceBreakdown.grandTotal,
+        paymentOption: effectiveFrPayOption,
+        expectedDownpayment: effectiveFrPayOption === 'downpayment' ? frDpInfo.amount : frPriceBreakdown.grandTotal,
         specialRequests: frSpecialRequests,
         status: 'pending',
         paymentStatus: 'UNPAID',
         createdAt: serverTimestamp(),
       });
 
-      setCreatedFrBooking({ id: ref.id, amount: frPriceBreakdown.grandTotal });
+      setCreatedFrBooking({
+        id: ref.id,
+        amount: frPriceBreakdown.grandTotal,
+        amountDueNow: frDueNow,
+        paymentOption: effectiveFrPayOption,
+        paymentLabel: effectiveFrPayOption === 'downpayment' ? frDpInfo.label : 'Full Payment',
+      });
       setFrStatus('success');
       toast.success('Function room reservation created! Upload your receipt to confirm.');
     } catch (error) {
@@ -920,15 +971,49 @@ export default function DininggasanHome() {
                  />
                </div>
 
-               <div className="bg-[#fafafa] rounded-2xl p-4 border border-[#e8e8ed]">
+               <div className="bg-[#fafafa] rounded-2xl p-4 border border-[#e8e8ed] space-y-3">
                  <div className="flex justify-between text-sm text-[#6e6e73]">
                    <span>₱{roomPrice.toLocaleString()} × {nights} night{nights > 1 ? 's' : ''} × {roomCount} room{roomCount > 1 ? 's' : ''}</span>
                    <span className="font-semibold">₱{roomTotal.toLocaleString()}</span>
                  </div>
-                 <div className="border-t border-[#e8e8ed] pt-3 mt-3 flex justify-between items-center">
+                 <div className="border-t border-[#e8e8ed] pt-3 flex justify-between items-center">
                    <span className="text-base font-semibold text-[#1d1d1f]">Total</span>
                    <span className="text-xl font-semibold text-[#1d1d1f]">₱{roomTotal.toLocaleString()}</span>
                  </div>
+
+                 {roomDpInfo.allowed && roomStatus !== 'success' && (
+                   <div className="pt-3 border-t border-[#e8e8ed] space-y-2.5">
+                     <p className="text-xs font-semibold text-[#1d1d1f]">Choose Payment Option</p>
+                     <div className="grid grid-cols-2 gap-2">
+                       <button
+                         type="button"
+                         onClick={() => setRoomPaymentOption('downpayment')}
+                         className={`p-3 rounded-xl border text-left transition-all ${
+                           effectiveRoomPayOption === 'downpayment'
+                             ? 'border-[#8b7355] bg-[#8b7355]/10 ring-1 ring-[#8b7355]'
+                             : 'border-[#e8e8ed] bg-white hover:border-[#d2d2d7]'
+                         }`}
+                       >
+                         <p className="text-xs font-bold text-[#1d1d1f]">{roomDpInfo.label}</p>
+                         <p className="text-sm font-extrabold text-[#8b7355] mt-0.5">₱{roomDpInfo.amount.toLocaleString()} now</p>
+                         <p className="text-[10px] text-[#6e6e73] mt-0.5">₱{Math.max(0, roomTotal - roomDpInfo.amount).toLocaleString()} on arrival</p>
+                       </button>
+                       <button
+                         type="button"
+                         onClick={() => setRoomPaymentOption('full')}
+                         className={`p-3 rounded-xl border text-left transition-all ${
+                           effectiveRoomPayOption === 'full'
+                             ? 'border-[#1d1d1f] bg-[#1d1d1f]/5 ring-1 ring-[#1d1d1f]'
+                             : 'border-[#e8e8ed] bg-white hover:border-[#d2d2d7]'
+                         }`}
+                       >
+                         <p className="text-xs font-bold text-[#1d1d1f]">Pay in Full</p>
+                         <p className="text-sm font-extrabold text-[#1d1d1f] mt-0.5">₱{roomTotal.toLocaleString()} now</p>
+                         <p className="text-[10px] text-[#6e6e73] mt-0.5">₱0 balance on arrival</p>
+                       </button>
+                     </div>
+                   </div>
+                 )}
                </div>
 
               {roomStatus === 'success' && createdRoomBooking ? (
@@ -941,13 +1026,17 @@ export default function DininggasanHome() {
                       Room {createdRoomBooking.roomNumber} Reserved!
                     </p>
                     <p className="text-xs text-[#6e6e73] mt-1">
-                      Transfer via Landbank and upload your receipt below for faster confirmation.
+                      {createdRoomBooking.paymentOption === 'downpayment'
+                        ? `Transfer ₱${createdRoomBooking.amountDueNow.toLocaleString()} (${createdRoomBooking.paymentLabel}) via Landbank and upload your receipt below. Remaining ₱${Math.max(0, createdRoomBooking.amount - createdRoomBooking.amountDueNow).toLocaleString()} is due on arrival.`
+                        : 'Transfer via Landbank and upload your receipt below for faster confirmation.'}
                     </p>
                   </div>
 
                   <ReceiptUploadPanel
                     bookingId={createdRoomBooking.id}
-                    amount={createdRoomBooking.amount}
+                    amount={createdRoomBooking.amountDueNow}
+                    paymentLabel={createdRoomBooking.paymentLabel}
+                    receiptType={createdRoomBooking.paymentOption}
                     serviceName={`Room ${createdRoomBooking.roomNumber}`}
                   />
 
@@ -984,7 +1073,16 @@ export default function DininggasanHome() {
                   <motion.button whileTap={{ scale: 0.97 }} onClick={handleRoomBook}
                     disabled={roomStatus === 'loading' || availableRoomNumbers.length === 0}
                     className="w-full bg-[#1d1d1f] text-white py-4 rounded-xl font-semibold text-sm flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[#2d2d2f]">
-                    {roomStatus === 'loading' ? <UilSync size="22" className="animate-spin" /> : <><UilBedDouble size="18" /> {user ? (roomCount > 1 ? `Book ${roomCount} Rooms` : 'Reserve Room') : 'Sign in to Book'} — ₱{roomTotal.toLocaleString()}</>}
+                    {roomStatus === 'loading' ? <UilSync size="22" className="animate-spin" /> : (
+                      <>
+                        <UilBedDouble size="18" />{' '}
+                        {user
+                          ? (effectiveRoomPayOption === 'downpayment'
+                              ? `Reserve with ₱${roomDueNow.toLocaleString()} Downpayment`
+                              : (roomCount > 1 ? `Book ${roomCount} Rooms — ₱${roomTotal.toLocaleString()}` : `Reserve Room — ₱${roomTotal.toLocaleString()}`))
+                          : `Sign in to Book — ₱${roomDueNow.toLocaleString()}`}
+                      </>
+                    )}
                   </motion.button>
                 </>
               )}
@@ -1254,6 +1352,40 @@ export default function DininggasanHome() {
                     <span className="text-sm font-semibold text-[#1d1d1f]">Total Venue Fee</span>
                     <span className="text-xl font-bold text-[#1d1d1f]">₱{frPriceBreakdown.grandTotal.toLocaleString()}</span>
                   </div>
+
+                  {frDpInfo.allowed && frStatus !== 'success' && (
+                    <div className="pt-3 border-t border-[#e8e8ed] space-y-2">
+                      <p className="text-xs font-semibold text-[#1d1d1f]">Choose Payment Option</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setFrPaymentOption('downpayment')}
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            effectiveFrPayOption === 'downpayment'
+                              ? 'border-[#8b7355] bg-[#8b7355]/10 ring-1 ring-[#8b7355]'
+                              : 'border-[#e8e8ed] bg-white hover:border-[#d2d2d7]'
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-[#1d1d1f]">{frDpInfo.label}</p>
+                          <p className="text-sm font-extrabold text-[#8b7355] mt-0.5">₱{frDpInfo.amount.toLocaleString()} now</p>
+                          <p className="text-[10px] text-[#6e6e73] mt-0.5">₱{Math.max(0, frPriceBreakdown.grandTotal - frDpInfo.amount).toLocaleString()} on event day</p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFrPaymentOption('full')}
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            effectiveFrPayOption === 'full'
+                              ? 'border-[#1d1d1f] bg-[#1d1d1f]/5 ring-1 ring-[#1d1d1f]'
+                              : 'border-[#e8e8ed] bg-white hover:border-[#d2d2d7]'
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-[#1d1d1f]">Pay in Full</p>
+                          <p className="text-sm font-extrabold text-[#1d1d1f] mt-0.5">₱{frPriceBreakdown.grandTotal.toLocaleString()} now</p>
+                          <p className="text-[10px] text-[#6e6e73] mt-0.5">₱0 balance on event day</p>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1265,13 +1397,17 @@ export default function DininggasanHome() {
                     </div>
                     <p className="text-lg font-bold text-[#1d1d1f] tracking-tight">Function Room Reserved!</p>
                     <p className="text-xs text-[#6e6e73] mt-1">
-                      Transfer via Landbank and upload your receipt below to lock in your event schedule.
+                      {createdFrBooking.paymentOption === 'downpayment'
+                        ? `Transfer ₱${createdFrBooking.amountDueNow.toLocaleString()} (${createdFrBooking.paymentLabel}) via Landbank and upload your receipt below. Remaining ₱${Math.max(0, createdFrBooking.amount - createdFrBooking.amountDueNow).toLocaleString()} is due on event day.`
+                        : 'Transfer via Landbank and upload your receipt below to lock in your event schedule.'}
                     </p>
                   </div>
 
                   <ReceiptUploadPanel
                     bookingId={createdFrBooking.id}
-                    amount={createdFrBooking.amount}
+                    amount={createdFrBooking.amountDueNow}
+                    paymentLabel={createdFrBooking.paymentLabel}
+                    receiptType={createdFrBooking.paymentOption}
                     serviceName="Dininggasan Function Room"
                   />
 
@@ -1313,7 +1449,11 @@ export default function DininggasanHome() {
                     ) : (
                       <>
                         <UilBuilding size="18" />
-                        {user ? 'Reserve Function Room' : 'Sign in to Reserve'} {frPriceBreakdown ? `— ₱${frPriceBreakdown.grandTotal.toLocaleString()}` : ''}
+                        {user
+                          ? (effectiveFrPayOption === 'downpayment' && frPriceBreakdown
+                              ? `Reserve with ₱${frDueNow.toLocaleString()} Downpayment`
+                              : `Reserve Function Room ${frPriceBreakdown ? `— ₱${frPriceBreakdown.grandTotal.toLocaleString()}` : ''}`)
+                          : 'Sign in to Reserve'}
                       </>
                     )}
                   </motion.button>

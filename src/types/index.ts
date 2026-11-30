@@ -87,12 +87,23 @@ export interface Booking {
   downpaymentAmount?: number;
   downpaymentType?: 'percentage' | 'fixed' | 'full';
   downpaymentPercent?: number | null;
+  paymentOption?: 'downpayment' | 'full';
+  expectedDownpayment?: number;
+  pendingReceiptType?: 'downpayment' | 'full' | 'balance';
+  receiptVerifiedAmount?: number;
+  overpaymentCredit?: number;
+  overpaymentStatus?: 'pending_refund' | 'applied_credit' | 'refunded';
+  topUpRequestedAmount?: number | null;
+  topUpRequestNote?: string | null;
+  topUpRequestedAt?: any;
   paymentHistory?: {
     amount: number;
     method: string;
     referenceNumber?: string | null;
     type: 'downpayment' | 'partial' | 'balance' | 'full';
     percent?: number | null;
+    receiptImageUrl?: string | null;
+    note?: string | null;
     recordedAt: string;
     recordedBy: string;
   }[];

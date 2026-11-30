@@ -9,7 +9,13 @@ import { toast } from 'sonner';
 import { getPilotConfig, type PilotConfig } from '../lib/pilotService';
 import { DININGGASAN_BUSINESS_ID, DININGGASAN_IMAGES } from '../data/dininggasanData';
 import { dayKey } from '../lib/roomAssignment';
-import { LANDBANK_DETAILS, copyToClipboard } from '../lib/paymentUtils';
+import {
+  LANDBANK_DETAILS,
+  copyToClipboard,
+  DEFAULT_DOWNPAYMENT_POLICY,
+  resolveDownpaymentPolicy,
+  calculateRequiredDownpayment,
+} from '../lib/paymentUtils';
 import ReceiptUploadPanel from '../components/shared/ReceiptUploadPanel';
 import type { Business } from '../types';
 
@@ -46,7 +52,8 @@ export default function FunctionRoomView() {
   const [specialRequests, setSpecialRequests] = useState('');
   const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
   const [bookingStatus, setBookingStatus] = useState<'idle' | 'loading' | 'success'>('idle');
-  const [createdBooking, setCreatedBooking] = useState<{ id: string; amount: number } | null>(null);
+  const [paymentOption, setPaymentOption] = useState<'downpayment' | 'full'>('downpayment');
+  const [createdBooking, setCreatedBooking] = useState<{ id: string; amount: number; amountDueNow: number; paymentOption: 'downpayment' | 'full'; paymentLabel: string } | null>(null);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
 
   useEffect(() => {
@@ -240,12 +247,22 @@ export default function FunctionRoomView() {
         addons: addonDetails.map(a => ({ id: a.id, name: a.name, price: a.priceType === 'flat' ? a.price : a.price * durationHours })),
         amount: priceBreakdown.grandTotal,
         totalPrice: priceBreakdown.grandTotal,
+        amountPaid: 0,
+        remainingBalance: priceBreakdown.grandTotal,
+        paymentOption: effectivePayOption,
+        expectedDownpayment: effectivePayOption === 'downpayment' ? dpInfo.amount : priceBreakdown.grandTotal,
         specialRequests,
         status: 'pending',
         paymentStatus: 'UNPAID',
         createdAt: serverTimestamp(),
       });
-      setCreatedBooking({ id: ref.id, amount: priceBreakdown.grandTotal });
+      setCreatedBooking({
+        id: ref.id,
+        amount: priceBreakdown.grandTotal,
+        amountDueNow: dueNow,
+        paymentOption: effectivePayOption,
+        paymentLabel: effectivePayOption === 'downpayment' ? dpInfo.label : 'Full Payment',
+      });
       setBookingStatus('success');
       toast.success('Function room reserved! Upload your receipt below to confirm.');
     } catch (error) {
@@ -256,6 +273,16 @@ export default function FunctionRoomView() {
 
   const inputClass = "w-full px-4 py-3.5 bg-white border border-[#d2d2d7] rounded-xl outline-none text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#8b7355] focus:ring-1 focus:ring-[#8b7355]/20 transition-all";
   const labelClass = "block text-xs font-semibold text-[#6e6e73] tracking-[-0.01em] mb-2";
+
+  const dpPolicy = useMemo(() => resolveDownpaymentPolicy((business as any)?.downpaymentPolicy), [business]);
+  const dpInfo = useMemo(
+    () => calculateRequiredDownpayment(priceBreakdown?.grandTotal || 0, 'event', dpPolicy),
+    [priceBreakdown?.grandTotal, dpPolicy],
+  );
+  const effectivePayOption: 'downpayment' | 'full' = dpInfo.allowed ? paymentOption : 'full';
+  const dueNow = priceBreakdown
+    ? (effectivePayOption === 'downpayment' ? dpInfo.amount : priceBreakdown.grandTotal)
+    : 0;
 
   const calendarDays = generateCalendarDays();
   const today = new Date().toISOString().slice(0, 10);
@@ -293,14 +320,18 @@ export default function FunctionRoomView() {
                 Function Room Reserved!
               </h2>
               <p className="text-sm text-[#6e6e73]">
-                Transfer via Landbank and upload your payment screenshot below to confirm your slot.
+                {createdBooking.paymentOption === 'downpayment'
+                  ? `Transfer ₱${createdBooking.amountDueNow.toLocaleString()} (${createdBooking.paymentLabel}) via Landbank and upload your receipt below. Remaining ₱${Math.max(0, createdBooking.amount - createdBooking.amountDueNow).toLocaleString()} is due on event day.`
+                  : 'Transfer via Landbank and upload your payment screenshot below to confirm your slot.'}
               </p>
             </div>
 
             <div className="bg-white rounded-2xl border border-[#e8e8ed] p-6 shadow-sm">
               <ReceiptUploadPanel
                 bookingId={createdBooking.id}
-                amount={createdBooking.amount}
+                amount={createdBooking.amountDueNow}
+                paymentLabel={createdBooking.paymentLabel}
+                receiptType={createdBooking.paymentOption}
                 serviceName={fRoom?.name || 'Function Room'}
               />
             </div>
@@ -570,6 +601,40 @@ export default function FunctionRoomView() {
                         <span className="font-semibold text-[#1d1d1f]">Estimated Total</span>
                         <span className="font-bold text-lg text-[#1d1d1f]">₱{priceBreakdown.grandTotal.toLocaleString()}</span>
                       </div>
+
+                      {dpInfo.allowed && (
+                        <div className="pt-3 border-t border-[#e8e8ed] space-y-2">
+                          <p className="text-xs font-semibold text-[#1d1d1f]">Payment Option</p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setPaymentOption('downpayment')}
+                              className={`p-2.5 rounded-xl border text-left transition-all ${
+                                effectivePayOption === 'downpayment'
+                                  ? 'border-[#8b7355] bg-[#8b7355]/10 ring-1 ring-[#8b7355]'
+                                  : 'border-[#e8e8ed] bg-white hover:border-[#d2d2d7]'
+                              }`}
+                            >
+                              <p className="text-[11px] font-bold text-[#1d1d1f]">{dpInfo.label}</p>
+                              <p className="text-xs font-extrabold text-[#8b7355] mt-0.5">₱{dpInfo.amount.toLocaleString()} now</p>
+                              <p className="text-[10px] text-[#6e6e73]">₱{Math.max(0, priceBreakdown.grandTotal - dpInfo.amount).toLocaleString()} later</p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPaymentOption('full')}
+                              className={`p-2.5 rounded-xl border text-left transition-all ${
+                                effectivePayOption === 'full'
+                                  ? 'border-[#1d1d1f] bg-[#1d1d1f]/5 ring-1 ring-[#1d1d1f]'
+                                  : 'border-[#e8e8ed] bg-white hover:border-[#d2d2d7]'
+                              }`}
+                            >
+                              <p className="text-[11px] font-bold text-[#1d1d1f]">Pay in Full</p>
+                              <p className="text-xs font-extrabold text-[#1d1d1f] mt-0.5">₱{priceBreakdown.grandTotal.toLocaleString()} now</p>
+                              <p className="text-[10px] text-[#6e6e73]">₱0 balance</p>
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <p className="text-sm text-[#86868b]">Select date, start and end time to see pricing</p>
@@ -579,7 +644,13 @@ export default function FunctionRoomView() {
                     onClick={handleBook}
                     disabled={(user && (durationHours <= 0 || !!slotWindowError)) || bookingStatus === 'loading'}
                     className="w-full mt-8 bg-[#1d1d1f] text-white py-4 rounded-xl font-semibold text-sm hover:bg-[#2d2d2f] transition-all disabled:opacity-40 disabled:cursor-not-allowed">
-                    {user ? (bookingStatus === 'loading' ? 'Submitting...' : 'Reserve Function Room') : 'Sign in to Book'}
+                    {user
+                      ? (bookingStatus === 'loading'
+                          ? 'Submitting...'
+                          : effectivePayOption === 'downpayment' && priceBreakdown
+                          ? `Reserve with ₱${dueNow.toLocaleString()} Downpayment`
+                          : 'Reserve Function Room')
+                      : 'Sign in to Book'}
                   </motion.button>
                 </motion.div>
 
