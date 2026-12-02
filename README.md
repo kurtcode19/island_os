@@ -28,7 +28,7 @@
 - Allowlist-secured property management console with **live room rate editing**, **room status grid**, **booking audit trail**, **payment-verified confirmation gate**, **walk-in booking creation**, and CSV export.
 
 ### 📱 Mobile App & Guided Onboarding
-- Dedicated mobile experience (`/mobile`) with an immersive **Onboarding Hero**, AI trip planner, island destinations explorer, digital **Tourist Pass (QR)**, and Capacitor Android packaging.
+- Dedicated **Dininggasan-only** mobile experience (`/mobile`) with an immersive **Onboarding Hero**, live room availability (`12/12 Free`), one-tap bulk room booking & downpayment selector, Function Room & Pickleball cards, guest bookings tab, and Capacitor Android packaging.
 
 ---
 
@@ -49,10 +49,10 @@
 | :---: | :---: |
 | ![Facilities and Amenities](docs/screenshots/03-facilities-and-amenities.png) | ![How It Works Onboarding](docs/screenshots/06-how-it-works-onboarding.png) |
 
-### Mobile Onboarding & Explorer Experience
-| Mobile Onboarding Hero | Mobile Explore & AI Trip Planner |
+### Mobile Onboarding & Dininggasan Stay Experience
+| Mobile Onboarding Hero | Mobile Stay & Quick Booking |
 | :---: | :---: |
-| <img src="docs/screenshots/07-mobile-onboarding.png" alt="Mobile Onboarding" width="300" /> | <img src="docs/screenshots/08-mobile-explore.png" alt="Mobile Explore" width="300" /> |
+| <img src="docs/screenshots/07-mobile-onboarding.png" alt="Mobile Onboarding" width="300" /> | <img src="docs/screenshots/08-mobile-explore.png" alt="Mobile Stay" width="300" /> |
 
 ---
 

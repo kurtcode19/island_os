@@ -38,6 +38,7 @@ export function AppRoutes({ role, setRole, isMobile }: { role: UserRole, setRole
   const isManagementRoute = location.pathname.startsWith('/admin') ||
                             location.pathname.startsWith('/business') ||
                             location.pathname.startsWith('/government');
+  const isMobileRoute = location.pathname.startsWith('/mobile');
 
   return (
     <>
@@ -45,8 +46,8 @@ export function AppRoutes({ role, setRole, isMobile }: { role: UserRole, setRole
       <Routes>
         <Route path="*" element={
           <>
-            {!isManagementRoute && <Navigation />}
-            <main className={`${location.pathname === '/' || isManagementRoute ? "" : "pt-20"}`}>
+            {!isManagementRoute && !isMobileRoute && <Navigation />}
+            <main className={`${location.pathname === '/' || isManagementRoute || isMobileRoute ? "" : "pt-20"}`}>
               <AnimatePresence mode="wait">
                 <motion.div
                   key={location.pathname}
