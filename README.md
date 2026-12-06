@@ -6,6 +6,21 @@
 
 ---
 
+## Project Highlights
+
+| | |
+| :--- | :--- |
+| **Role** | Project Lead & Full-Stack Developer — Internix IT Solutions |
+| **Category** | Smart Hospitality & Booking Platform (Web · PWA · Capacitor Android) |
+| **Core Stack** | React, TypeScript, Tailwind CSS, Firebase / Firestore, Gemini Vision, Tesseract.js, Capacitor |
+| **Engineering Focus** | Dual-engine AI/OCR receipt verification with offline fallback & allowlist-gated admin routes |
+
+- **Real-Time Room & Venue Reservations**: Supports 12 riverside rooms, bulk multi-room bookings, function hall sessions with add-ons, and configurable downpayment policies.
+- **Resilient Receipt Verification**: Automatically parses uploaded bank/e-wallet receipts with **Gemini Vision** and a client-side **Tesseract.js** OCR fallback, flagging mismatches for staff review.
+- **Operator Admin Console**: Allowlist-secured dashboard for live rate editing, room status grids, walk-in bookings, audit trails, and CSV exports.
+
+---
+
 ## ✨ What's New & Key Features
 
 ### 🏨 Accommodations & Bulk Room Booking
