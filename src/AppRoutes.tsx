@@ -21,6 +21,7 @@ import GovernmentDashboard from './views/GovernmentDashboard';
 import TouristPassView from './views/TouristPassView';
 
 import { Navigation } from './components/layout/Navigation';
+import HotelChatbot from './components/shared/HotelChatbot';
 
 // Scroll to top on route change
 function ScrollToTop() {
@@ -80,6 +81,7 @@ export function AppRoutes({ role, setRole, isMobile }: { role: UserRole, setRole
                 </motion.div>
               </AnimatePresence>
             </main>
+            {!isManagementRoute && !isMobileRoute && <HotelChatbot />}
           </>
         } />
       </Routes>

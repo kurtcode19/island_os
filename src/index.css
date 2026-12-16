@@ -29,6 +29,18 @@
   --color-island-sand: #f1f5f9; /* Soft Slate-100 */
   --color-island-warm-cream: #fefcf5; /* Warm off-white */
   
+  /* ── Quiet Luxury Hospitality Palette (Dininggasan) ── */
+  --color-lux-canvas: #FAF8F4;     /* Warm Alabaster */
+  --color-lux-sand: #F3EFE8;       /* Architectural Travertine */
+  --color-lux-border: #E6DFD3;     /* Warm Stone Hairline */
+  --color-lux-ink: #1C1B19;        /* Deep Obsidian Ink */
+  --color-lux-muted: #5C574F;      /* Warm Taupe Body */
+  --color-lux-subtle: #8A8378;     /* Muted Stone Metadata */
+  --color-lux-bronze: #8B7355;     /* Signature Brushed Bronze */
+  --color-lux-bronze-deep: #6E593F;/* Deep Bronze Hover */
+  --color-lux-obsidian: #141311;   /* Evening Sanctuary Dark */
+  --color-lux-forest: #1F3D36;     /* Deep Camiguin Forest */
+
   /* ── Tropical / Pastel Travel App Theme ── */
   --color-tropic-green: #2D6A4F;
   --color-tropic-emerald: #52B788;
@@ -58,9 +70,19 @@
   }
 
   body {
-    @apply font-sans text-island-green bg-white antialiased selection:bg-island-emerald/20 selection:text-island-emerald;
+    @apply font-sans text-island-green bg-white antialiased selection:bg-[#8B7355]/20 selection:text-[#1C1B19];
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .font-editorial {
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-feature-settings: "liga" 1, "kern" 1;
+  }
+
+  .tabular-price {
+    font-variant-numeric: tabular-nums;
   }
   
   h1, h2, h3, h4 {

@@ -1,17 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Menu, X } from 'lucide-react';
 import { UilBuilding, UilCalendarAlt, UilSignOutAlt, UilSignInAlt, UilUser } from '@/icons';
 import { useAuth } from '../../context/AuthContext';
 
 const menuItems = [
-  { id: 'home', label: 'Home', to: '/' },
-  { id: 'about', label: 'About Us', to: '/#about' },
-  { id: 'rooms', label: 'Rooms', to: '/#rooms' },
-  { id: 'facilities', label: 'Facilities', to: '/#facilities' },
-  { id: 'function-room', label: 'Function Rooms', to: '/function-room' },
+  { id: 'rooms', label: 'Accommodations', to: '/#rooms' },
+  { id: 'function-room', label: 'Events & Venue', to: '/function-room' },
+  { id: 'facilities', label: 'Amenities', to: '/#facilities' },
   { id: 'gallery', label: 'Gallery', to: '/#gallery' },
-  { id: 'contact', label: 'Contact Us', to: '/#contact' },
+  { id: 'contact', label: 'Location', to: '/#contact' },
 ];
 
 export function Navigation() {
@@ -20,173 +19,272 @@ export function Navigation() {
   const { user, login, logout } = useAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
-  const [visible, setVisible] = useState(true);
-  const lastScrollY = useRef(0);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-      const delta = currentScrollY - lastScrollY.current;
-
-      if (currentScrollY <= 10) {
-        setVisible(true);
-      } else if (delta > 5) {
-        setVisible(false);
-      } else if (delta < -5) {
-        setVisible(true);
-      }
-
-      lastScrollY.current = currentScrollY;
+      setIsScrolled(window.scrollY > 40);
     };
-
+    handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const isManagementRoute = location.pathname.startsWith('/admin') ||
-                            location.pathname.startsWith('/business') ||
-                            location.pathname.startsWith('/government');
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const isManagementRoute =
+    location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/business') ||
+    location.pathname.startsWith('/government');
 
   if (isManagementRoute) {
     return null;
   }
 
-  const isDininggasan = true;
+  const isHomeHero = location.pathname === '/' && !isScrolled;
 
   const handleNavClick = (item: { id: string; label: string; to: string }) => {
     if (item.id === 'function-room') {
       navigate('/function-room');
     } else {
-      if (location.pathname !== '/') navigate('/');
-      setTimeout(() => document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' }), 100);
+      if (location.pathname !== '/') {
+        navigate('/');
+        setTimeout(() => document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' }), 180);
+      } else {
+        document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+  };
+
+  const handleReserveClick = () => {
+    setIsMenuOpen(false);
+    if (location.pathname === '/') {
+      window.dispatchEvent(new CustomEvent('dininggasan:open-room-booking'));
+    } else {
+      navigate('/');
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('dininggasan:open-room-booking'));
+      }, 240);
     }
   };
 
   return (
     <>
-      <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${
-        location.pathname === '/' 
-          ? visible ? 'bg-transparent' : 'bg-white/80 backdrop-blur-xl border-b border-[#e8e8ed]/50'
-          : 'bg-white border-b border-[#e8e8ed]'
-      }`}>
-      <div className="w-full px-12">
-        <div className="flex justify-between h-20 items-center">
-          
-          {/* Left: Logo */}
-          <div className="flex items-center gap-3 group cursor-pointer" onClick={() => navigate('/')}>
-            <div className="w-10 h-10 bg-island-volcanic/5 rounded-xl flex items-center justify-center border border-island-volcanic/10 transition-transform group-hover:scale-110">
-              <img src="/images/weblogo.png" alt="Dininggasan Logo" className="w-8 h-8 object-contain" referrerPolicy="no-referrer" />
-            </div>
-            <span className={`font-montserrat text-lg font-semibold uppercase tracking-[0.2em] whitespace-nowrap ${
-              location.pathname === '/' && visible ? 'text-white' : 'text-slate-800'
-            }`}>
-              {isDininggasan ? (
-                <span>Dininggasan</span>
-              ) : (
-                <span className="text-island-emerald">Dininggasan</span>
-              )}
-            </span>
-          </div>
+      <nav
+        className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${
+          isHomeHero
+            ? 'bg-gradient-to-b from-black/45 via-black/15 to-transparent border-b border-white/10'
+            : 'bg-[#FAF8F4]/92 backdrop-blur-xl border-b border-[#E6DFD3]/80 shadow-[0_4px_24px_rgba(28,27,25,0.04)]'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-5 sm:px-8 lg:px-12">
+          <div className="flex justify-between h-20 items-center gap-4">
+            {/* Brand Mark */}
+            <button
+              type="button"
+              onClick={() => {
+                if (location.pathname === '/') {
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                  navigate('/');
+                }
+              }}
+              className="flex items-center gap-3 group cursor-pointer text-left"
+            >
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all duration-300 group-hover:scale-105 ${
+                  isHomeHero
+                    ? 'bg-white/10 border-white/25 backdrop-blur-md'
+                    : 'bg-[#F3EFE8] border-[#E6DFD3]'
+                }`}
+              >
+                <img
+                  src="/images/weblogo.png"
+                  alt="Dininggasan Logo"
+                  className="w-7 h-7 object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <div className="leading-none">
+                <span
+                  className={`block font-editorial text-xl sm:text-2xl font-medium tracking-[0.06em] uppercase transition-colors ${
+                    isHomeHero ? 'text-white' : 'text-[#1C1B19]'
+                  }`}
+                >
+                  Dininggasan
+                </span>
+                <span
+                  className={`block font-montserrat text-[9px] font-medium uppercase tracking-[0.26em] mt-0.5 transition-colors ${
+                    isHomeHero ? 'text-white/70' : 'text-[#8B7355]'
+                  }`}
+                >
+                  Riverside Inn · Camiguin
+                </span>
+              </div>
+            </button>
 
-{/* Right: Nav Links + Auth */}
-          <div className="hidden md:flex items-center gap-8">
-            <div className="flex items-center space-x-1">
+            {/* Center Editorial Nav Links */}
+            <div className="hidden lg:flex items-center gap-1">
               {menuItems.map((item) => {
-                const isActive = item.id === 'function-room'
-                  ? location.pathname === '/function-room'
-                  : location.pathname === '/';
-                  
+                const isActive =
+                  item.id === 'function-room' && location.pathname === '/function-room';
+
                 return (
                   <button
                     key={item.label}
+                    type="button"
                     onClick={() => handleNavClick(item)}
-                    className={`relative px-4 py-2 font-montserrat text-xs font-semibold uppercase tracking-[0.15em] transition-opacity duration-300 ${
-                      isActive ? (location.pathname === '/' && visible ? 'text-white font-bold' : 'text-[#8b7355] font-bold') : location.pathname === '/' && visible ? 'text-white/80 hover:opacity-50' : 'text-slate-600 hover:opacity-50'
+                    className={`relative px-4 py-2 font-montserrat text-[11px] font-medium uppercase tracking-[0.18em] transition-colors duration-300 cursor-pointer group ${
+                      isActive
+                        ? isHomeHero
+                          ? 'text-white font-semibold'
+                          : 'text-[#8B7355] font-semibold'
+                        : isHomeHero
+                          ? 'text-white/80 hover:text-white'
+                          : 'text-[#5C574F] hover:text-[#1C1B19]'
                     }`}
                   >
                     <span className="whitespace-nowrap">{item.label}</span>
+                    <span
+                      className={`absolute left-4 right-4 bottom-0.5 h-px transition-transform duration-300 origin-left ${
+                        isActive ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100'
+                      } ${isHomeHero ? 'bg-white/80' : 'bg-[#8B7355]'}`}
+                    />
                   </button>
                 );
               })}
             </div>
-            <div className="flex items-center gap-6">
-            {user ? (
-              <div className="flex items-center gap-6">
-                {/* User Menu */}
-                <div className="relative">
-                  <button 
+
+            {/* Right: Persistent Primary Reserve CTA + Account */}
+            <div className="hidden md:flex items-center gap-4">
+              {user ? (
+                <div className="relative" ref={userMenuRef}>
+                  <button
+                    type="button"
                     onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                    className={`flex items-center justify-center transition-opacity duration-300 ${
-                      location.pathname === '/' && visible ? 'text-white/80 hover:opacity-50' : 'text-slate-600 hover:opacity-50'
+                    aria-label="Account menu"
+                    className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all duration-300 cursor-pointer ${
+                      isHomeHero
+                        ? 'border-white/25 text-white/90 hover:bg-white/15'
+                        : 'border-[#E6DFD3] text-[#1C1B19] hover:border-[#8B7355] hover:text-[#8B7355]'
                     }`}
                   >
-                    <UilUser size="20" />
+                    <UilUser size="18" />
                   </button>
-                  
+
                   <AnimatePresence>
                     {isUserMenuOpen && (
-                      <motion.div 
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 10 }}
-className="absolute right-0 mt-4 w-72 rounded-[2.5rem] shadow-2xl p-6 z-50 bg-white"
-                       >
-                         <div className="mb-6 pb-6 text-center">
-                           <p className="text-sm font-bold mb-1 text-slate-800">{user.displayName}</p>
-                           <p className="text-[10px] font-medium uppercase tracking-widest text-slate-400">{user.email}</p>
+                      <motion.div
+                        initial={{ opacity: 0, y: 10, scale: 0.97 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 10, scale: 0.97 }}
+                        transition={{ duration: 0.18 }}
+                        className="absolute right-0 mt-3 w-72 rounded-2xl shadow-2xl shadow-black/12 p-4 z-50 bg-[#FAF8F4] border border-[#E6DFD3]"
+                      >
+                        <div className="px-3 pb-3 mb-3 border-b border-[#E6DFD3]">
+                          <p className="text-sm font-semibold text-[#1C1B19] truncate">{user.displayName}</p>
+                          <p className="text-[11px] text-[#8A8378] truncate mt-0.5">{user.email}</p>
                         </div>
-                          <Link
-                            to="/admin"
-                            onClick={() => setIsUserMenuOpen(false)}
-                            className="w-full flex items-center gap-4 px-6 py-4 rounded-2xl text-xs font-semibold tracking-tight transition-all mb-2 text-slate-700 hover:bg-[#8b7355]/10 hover:text-[#8b7355]"
-                          >
-                            <UilBuilding size="18" />
-                            Dashboard
-                          </Link>
+                        <div className="space-y-1">
                           <Link
                             to="/my-bookings"
                             onClick={() => setIsUserMenuOpen(false)}
-                            className="w-full flex items-center gap-4 px-6 py-4 rounded-2xl text-xs font-semibold tracking-tight transition-all mb-2 text-slate-700 hover:bg-[#8b7355]/10 hover:text-[#8b7355]"
+                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#1C1B19] hover:bg-[#F3EFE8] hover:text-[#8B7355] transition-colors"
                           >
-                            <UilCalendarAlt size="18" />
-                            My Bookings
+                            <UilCalendarAlt size="16" />
+                            My Reservations
                           </Link>
-                        <button
-                          onClick={() => { logout(); setIsUserMenuOpen(false); }}
-                          className="w-full flex items-center gap-4 px-6 py-4 rounded-2xl text-xs font-semibold tracking-tight transition-all text-slate-700 hover:bg-island-coral/5"
-                        >
-                          <UilSignOutAlt size="18" />
-                          Sign Out
-                        </button>
+                          <Link
+                            to="/admin"
+                            onClick={() => setIsUserMenuOpen(false)}
+                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#1C1B19] hover:bg-[#F3EFE8] hover:text-[#8B7355] transition-colors"
+                          >
+                            <UilBuilding size="16" />
+                            Management Dashboard
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              logout();
+                              setIsUserMenuOpen(false);
+                            }}
+                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#5C574F] hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer"
+                          >
+                            <UilSignOutAlt size="16" />
+                            Sign Out
+                          </button>
+                        </div>
                       </motion.div>
                     )}
                   </AnimatePresence>
                 </div>
-              </div>
-            ) : (
-                  <button 
-                    onClick={login}
-                    className={`flex items-center justify-center transition-opacity duration-300 ${
-                      location.pathname === '/' && visible ? 'text-white/80 hover:opacity-50' : 'text-slate-600 hover:opacity-50'
-                    }`}
-                  >
-                  <UilSignInAlt size="20" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={login}
+                  className={`font-montserrat text-[11px] font-medium uppercase tracking-[0.16em] px-3 py-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                    isHomeHero ? 'text-white/80 hover:text-white' : 'text-[#5C574F] hover:text-[#1C1B19]'
+                  }`}
+                >
+                  <UilSignInAlt size="15" />
+                  <span>Sign In</span>
                 </button>
-            )}
+              )}
+
+              {/* Persistent Luxury Primary CTA */}
+              <button
+                type="button"
+                onClick={handleReserveClick}
+                className={`px-6 py-2.5 rounded-full font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] transition-all duration-300 active:scale-[0.98] cursor-pointer ${
+                  isHomeHero
+                    ? 'bg-[#FAF8F4] text-[#1C1B19] hover:bg-white shadow-lg shadow-black/20'
+                    : 'bg-[#1C1B19] text-[#FAF8F4] hover:bg-[#8B7355] shadow-md shadow-black/10'
+                }`}
+              >
+                Reserve
+              </button>
+            </div>
+
+            {/* Mobile Right Controls */}
+            <div className="flex md:hidden items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleReserveClick}
+                className={`px-4 py-2 rounded-full font-montserrat text-[10px] font-semibold uppercase tracking-[0.16em] transition-all ${
+                  isHomeHero
+                    ? 'bg-[#FAF8F4] text-[#1C1B19]'
+                    : 'bg-[#1C1B19] text-[#FAF8F4]'
+                }`}
+              >
+                Reserve
+              </button>
+              <button
+                type="button"
+                aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
+                onClick={() => setIsMenuOpen(!isMenuOpen)}
+                className={`w-10 h-10 rounded-full flex items-center justify-center border transition-colors ${
+                  isHomeHero
+                    ? 'border-white/25 text-white bg-white/10 backdrop-blur-md'
+                    : 'border-[#E6DFD3] text-[#1C1B19] bg-[#F3EFE8]'
+                }`}
+              >
+                {isMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              </button>
             </div>
           </div>
-
-          {/* Mobile Menu Button */}
-          <div className="md:hidden flex items-center gap-4">
-            <button className={`text-sm font-semibold tracking-tight transition-all ${location.pathname === '/' && visible ? 'text-white' : 'text-slate-600'}`} onClick={() => setIsMenuOpen(!isMenuOpen)}>
-              {isMenuOpen ? 'Close' : 'Menu'}
-            </button>
-          </div>
         </div>
-      </div>
-    </nav>
+      </nav>
 
-      {/* Mobile Menu - Slide from left */}
+      {/* Mobile Luxury Slide-Out Menu */}
       <AnimatePresence>
         {isMenuOpen && (
           <>
@@ -194,49 +292,109 @@ className="absolute right-0 mt-4 w-72 rounded-[2.5rem] shadow-2xl p-6 z-50 bg-wh
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-40 md:hidden"
+              className="fixed inset-0 bg-black/45 backdrop-blur-xs z-40 md:hidden"
               onClick={() => setIsMenuOpen(false)}
             />
             <motion.div
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
-              transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="fixed top-0 right-0 bottom-0 w-72 bg-white z-50 md:hidden shadow-2xl"
+              transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+              className="fixed top-0 right-0 bottom-0 w-80 max-w-[85vw] bg-[#FAF8F4] z-50 md:hidden shadow-2xl border-l border-[#E6DFD3] flex flex-col justify-between"
             >
-              <div className="px-6 pt-24 space-y-2">
-                <div className="px-4 pb-6 mb-2 border-b border-slate-100">
-                  <p className="font-montserrat text-lg font-bold uppercase tracking-[0.2em] text-slate-900">Dininggasan</p>
-                  <p className="text-xs font-medium uppercase tracking-widest text-slate-500">Accommodation</p>
-                </div>
-                {menuItems.map((item) => (
+              <div className="px-6 pt-6 pb-4">
+                <div className="flex items-center justify-between pb-6 mb-4 border-b border-[#E6DFD3]">
+                  <div>
+                    <p className="font-editorial text-2xl font-medium uppercase tracking-[0.06em] text-[#1C1B19]">
+                      Dininggasan
+                    </p>
+                    <p className="font-montserrat text-[9px] font-medium uppercase tracking-[0.22em] text-[#8B7355]">
+                      Riverside Inn · Catarman
+                    </p>
+                  </div>
                   <button
-                    key={item.label}
-                    onClick={() => {
-                      setIsMenuOpen(false);
-                      handleNavClick(item);
-                    }}
-                    className={`flex items-center gap-4 p-4 rounded-2xl text-sm font-semibold tracking-tight w-full text-left ${
-                      location.pathname === '/' && item.id === 'home'
-                        ? 'bg-[#8b7355]/10 text-[#8b7355]'
-                        : 'text-slate-800 hover:bg-slate-50'
-                    }`}
+                    type="button"
+                    onClick={() => setIsMenuOpen(false)}
+                    className="w-9 h-9 rounded-full bg-[#F3EFE8] flex items-center justify-center text-[#1C1B19]"
                   >
-                    {item.label}
+                    <X className="w-4 h-4" />
                   </button>
-                ))}
+                </div>
+
+                <div className="space-y-1">
+                  {menuItems.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => {
+                        setIsMenuOpen(false);
+                        handleNavClick(item);
+                      }}
+                      className="flex items-center justify-between px-3 py-3.5 rounded-xl font-montserrat text-xs font-medium uppercase tracking-[0.16em] w-full text-left text-[#1C1B19] hover:bg-[#F3EFE8] hover:text-[#8B7355] transition-colors"
+                    >
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                  {user && (
+                    <>
+                      <Link
+                        to="/my-bookings"
+                        onClick={() => setIsMenuOpen(false)}
+                        className="flex items-center gap-3 px-3 py-3.5 rounded-xl font-montserrat text-xs font-medium uppercase tracking-[0.16em] text-[#5C574F] hover:bg-[#F3EFE8]"
+                      >
+                        My Reservations
+                      </Link>
+                      <Link
+                        to="/admin"
+                        onClick={() => setIsMenuOpen(false)}
+                        className="flex items-center gap-3 px-3 py-3.5 rounded-xl font-montserrat text-xs font-medium uppercase tracking-[0.16em] text-[#5C574F] hover:bg-[#F3EFE8]"
+                      >
+                        Dashboard
+                      </Link>
+                    </>
+                  )}
+                </div>
               </div>
-              <div className="absolute bottom-8 left-6 right-6 space-y-2">
+
+              <div className="p-6 border-t border-[#E6DFD3] space-y-2.5 bg-[#F3EFE8]/60">
+                <button
+                  type="button"
+                  onClick={handleReserveClick}
+                  className="w-full py-3.5 rounded-full bg-[#1C1B19] text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em]"
+                >
+                  Reserve a Room
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMenuOpen(false);
+                    navigate('/function-room');
+                  }}
+                  className="w-full py-3 rounded-full bg-white border border-[#E6DFD3] text-[#1C1B19] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em]"
+                >
+                  Inquire for Events
+                </button>
                 {!user ? (
-                  <button onClick={() => { login(); setIsMenuOpen(false); }}
-                    className="w-full flex items-center justify-center p-4 rounded-2xl text-sm font-bold bg-[#8b7355] text-white hover:bg-[#735e45] transition-all">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      login();
+                      setIsMenuOpen(false);
+                    }}
+                    className="w-full py-2.5 text-xs font-semibold text-[#8B7355]"
+                  >
                     Sign In / Register
                   </button>
                 ) : (
-                  <button onClick={() => { logout(); setIsMenuOpen(false); }}
-                    className="w-full flex items-center justify-center gap-3 p-4 rounded-2xl text-sm font-bold bg-island-coral/10 text-island-coral transition-all">
-                    <UilSignOutAlt size="20" />
-                    Sign Out
+                  <button
+                    type="button"
+                    onClick={() => {
+                      logout();
+                      setIsMenuOpen(false);
+                    }}
+                    className="w-full py-2.5 text-xs font-semibold text-[#5C574F]"
+                  >
+                    Sign Out ({user.displayName})
                   </button>
                 )}
               </div>

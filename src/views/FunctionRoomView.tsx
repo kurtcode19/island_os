@@ -271,8 +271,8 @@ export default function FunctionRoomView() {
     }
   };
 
-  const inputClass = "w-full px-4 py-3.5 bg-white border border-[#d2d2d7] rounded-xl outline-none text-sm text-[#1d1d1f] placeholder:text-[#86868b] focus:border-[#8b7355] focus:ring-1 focus:ring-[#8b7355]/20 transition-all";
-  const labelClass = "block text-xs font-semibold text-[#6e6e73] tracking-[-0.01em] mb-2";
+  const inputClass = "w-full px-4 py-3.5 bg-[#FAF8F4] border border-[#E6DFD3] rounded-xl outline-none text-sm text-[#1C1B19] placeholder:text-[#8A8378] focus:border-[#8B7355] focus:bg-white focus:ring-1 focus:ring-[#8B7355]/20 transition-all";
+  const labelClass = "block font-montserrat text-[10px] font-semibold uppercase tracking-[0.18em] text-[#8A8378] mb-2";
 
   const dpPolicy = useMemo(() => resolveDownpaymentPolicy((business as any)?.downpaymentPolicy), [business]);
   const dpInfo = useMemo(
@@ -307,8 +307,8 @@ export default function FunctionRoomView() {
   }
 
   return (
-    <div className="min-h-screen bg-white">
-      <div className="max-w-6xl mx-auto px-6 py-12 md:py-20">
+    <div className="min-h-screen bg-[#FAF8F4] text-[#1C1B19]">
+      <div className="max-w-6xl mx-auto px-6 py-12 md:py-16">
         {bookingStatus === 'success' && createdBooking ? (
           <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
             className="max-w-lg mx-auto py-8 space-y-6">
@@ -355,32 +355,45 @@ export default function FunctionRoomView() {
           <>
             <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="mb-12">
               <div className="flex items-center gap-3 mb-6">
-                <button onClick={() => navigate('/dininggasan')}
-                  className="w-9 h-9 rounded-lg bg-[#f5f5f7] flex items-center justify-center text-[#6e6e73] hover:text-[#1d1d1f] transition-all">
+                <button onClick={() => navigate('/')}
+                  className="w-9 h-9 rounded-full bg-[#F3EFE8] border border-[#E6DFD3] flex items-center justify-center text-[#5C574F] hover:text-[#1C1B19] hover:border-[#8B7355] transition-all cursor-pointer">
                   <UilArrowLeft size="18" />
                 </button>
-                <span className="text-xs font-semibold text-[#8b7355] uppercase tracking-[0.15em]">Dininggasan</span>
+                <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.24em]">
+                  Dininggasan · Events &amp; Gatherings
+                </span>
               </div>
               {fRoom.images?.[0] && (
-                <div className="rounded-2xl overflow-hidden border border-[#e8e8ed] mb-8">
-                  <img src={fRoom.images[0]} alt={fRoom.name} className="w-full h-56 md:h-72 object-cover" />
+                <div className="relative rounded-3xl overflow-hidden border border-[#E6DFD3] mb-8 shadow-sm">
+                  <img src={fRoom.images[0]} alt={fRoom.name} className="w-full h-60 md:h-80 object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#141311]/75 via-[#141311]/20 to-transparent" />
+                  <div className="absolute bottom-6 left-6 right-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3 text-[#FAF8F4]">
+                    <div>
+                      <p className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.24em] text-[#E4D5BE]">
+                        Up to {fRoom.capacity} Guests · Air-Conditioned
+                      </p>
+                      <h1 className="font-editorial text-4xl md:text-5xl font-normal text-white mt-1">
+                        {fRoom.name}
+                      </h1>
+                    </div>
+                    <span className="inline-flex self-start sm:self-auto px-4 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-medium text-white">
+                      Tables &amp; Chairs Included
+                    </span>
+                  </div>
                 </div>
               )}
-              <h1 className="text-4xl md:text-5xl font-light text-[#1d1d1f] tracking-[-0.03em]">
-                Function Room
-              </h1>
-              <p className="text-[#6e6e73] mt-2 max-w-2xl">{fRoom.description}</p>
+              <p className="text-[#5C574F] text-base max-w-2xl leading-relaxed">{fRoom.description}</p>
             </motion.div>
 
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-8">
               <div className="lg:col-span-3 space-y-6">
                 <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
-                  className="bg-white rounded-2xl border border-[#e8e8ed] p-8">
-                  <h2 className="text-lg font-semibold text-[#1d1d1f] tracking-[-0.01em] mb-6">Availability & Booking</h2>
+                  className="bg-white rounded-3xl border border-[#E6DFD3] p-6 sm:p-8 shadow-[0_12px_40px_-20px_rgba(28,27,25,0.08)]">
+                  <h2 className="font-editorial text-2xl font-medium text-[#1C1B19] mb-6">Availability &amp; Reservation</h2>
 
                   <div className="mb-8">
                     <label className={labelClass}>Select Date</label>
-                    <div className="bg-[#f5f5f7] rounded-xl p-4 mb-4">
+                    <div className="bg-[#F3EFE8] rounded-2xl p-4 border border-[#E6DFD3] mb-4">
                       <div className="flex items-center justify-between mb-4">
                         <button onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1))}
                           className="px-3 py-1.5 text-sm text-[#6e6e73] hover:text-[#1d1d1f] font-medium">← Prev</button>
@@ -643,14 +656,14 @@ export default function FunctionRoomView() {
                   <motion.button whileTap={{ scale: 0.98 }}
                     onClick={handleBook}
                     disabled={(user && (durationHours <= 0 || !!slotWindowError)) || bookingStatus === 'loading'}
-                    className="w-full mt-8 bg-[#1d1d1f] text-white py-4 rounded-xl font-semibold text-sm hover:bg-[#2d2d2f] transition-all disabled:opacity-40 disabled:cursor-not-allowed">
+                    className="w-full mt-8 bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] py-4 rounded-full font-montserrat text-[11px] font-semibold uppercase tracking-[0.2em] transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
                     {user
                       ? (bookingStatus === 'loading'
                           ? 'Submitting...'
                           : effectivePayOption === 'downpayment' && priceBreakdown
-                          ? `Reserve with ₱${dueNow.toLocaleString()} Downpayment`
+                          ? `Reserve · ₱${dueNow.toLocaleString()} Downpayment`
                           : 'Reserve Function Room')
-                      : 'Sign in to Book'}
+                      : 'Sign in to Reserve'}
                   </motion.button>
                 </motion.div>
 

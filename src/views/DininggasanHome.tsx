@@ -6,6 +6,7 @@ import { db, handleFirestoreError, OperationType, Timestamp } from '../firebase'
 import { collection, addDoc, serverTimestamp, onSnapshot, query, orderBy, limit, where, doc } from 'firebase/firestore';
 import { toast } from 'sonner';
 import { UilArrowRight, UilCompass, UilBuilding, UilTennisBall, UilMapMarker, UilPhone, UilEnvelopeAlt, UilFacebook, UilCheckCircle, UilArrowLeft, UilCalendarAlt, UilPlus, UilMinus, UilUsersAlt, UilSync, UilBedDouble, UilExclamationCircle, UilTimes, UilSun, UilMoon, UilClock, UilMusic } from '@/icons';
+import { Wifi, Wind, Droplets, Car, ShieldCheck, Sparkles, Copy, Expand, CalendarDays } from 'lucide-react';
 import { DININGGASAN_IMAGES, DININGGASAN_ROOM_COUNT, DININGGASAN_BUSINESS_ID } from '../data/dininggasanData';
 import {
   LANDBANK_DETAILS,
@@ -21,7 +22,12 @@ import {
 } from '../lib/roomAssignment';
 
 const amenities = [
-  'Free Wi-Fi', 'Air Conditioning', 'Hot & Cold Shower', 'Parking', 'CCTV', 'Event-ready Space',
+  { name: 'Complimentary Wi-Fi', detail: 'High-speed connectivity across rooms & common areas', icon: Wifi },
+  { name: 'Air Conditioning', detail: 'Individually controlled climate in every room', icon: Wind },
+  { name: 'Hot & Cold Shower', detail: 'Private en-suite bath with heated water', icon: Droplets },
+  { name: 'Private Parking', detail: 'Dedicated on-site parking within the complex', icon: Car },
+  { name: '24/7 CCTV Security', detail: 'Monitored grounds for complete peace of mind', icon: ShieldCheck },
+  { name: 'Event-Ready Grounds', detail: 'Versatile riverside venue for up to 80 guests', icon: Sparkles },
 ];
 
 const ROOM_PRICE = 3800;
@@ -162,9 +168,9 @@ export default function DininggasanHome() {
       o.status !== 'cancelled' &&
       overlaps(start, end, o.start, o.end)
     );
-    if (!hit) return { status: 'available', color: 'bg-gray-100 text-gray-600 border-gray-200', label: 'Free' };
-    if (hit.status === 'confirmed' || hit.status === 'checked_in') return { status: 'booked', color: 'bg-red-100 text-red-700 border-red-200', label: 'Booked' };
-    return { status: 'pending', color: 'bg-yellow-100 text-yellow-700 border-yellow-200', label: 'Pending' };
+    if (!hit) return { status: 'available', color: 'bg-[#FAF8F4] text-[#1C1B19] border-[#E6DFD3] hover:border-[#8B7355]', label: 'Free' };
+    if (hit.status === 'confirmed' || hit.status === 'checked_in') return { status: 'booked', color: 'bg-rose-50/90 text-rose-800 border-rose-200/80', label: 'Booked' };
+    return { status: 'pending', color: 'bg-amber-50/90 text-amber-800 border-amber-200/80', label: 'Pending' };
   };
 
   const handleRoomBook = async () => {
@@ -303,6 +309,12 @@ export default function DininggasanHome() {
     setShowRoomBooking(true);
   };
 
+  useEffect(() => {
+    const onOpenRoom = () => openRoomModal();
+    window.addEventListener('dininggasan:open-room-booking', onOpenRoom);
+    return () => window.removeEventListener('dininggasan:open-room-booking', onOpenRoom);
+  }, []);
+
   const handleFunctionRoomBook = async () => {
     if (!user) { login(); return; }
     if (!frPriceBreakdown || frDurationHours <= 0) return;
@@ -371,19 +383,20 @@ export default function DininggasanHome() {
   };
 
   return (
-    <div>
-      <section id="home" className="relative min-h-screen flex items-center justify-center overflow-hidden">
+    <div className="bg-[#FAF8F4] text-[#1C1B19]">
+      {/* ── HERO: CINEMATIC SANCTUARY + ANCHORED LIVE BOOKING BAR ── */}
+      <section id="home" className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[#141311]">
         <AnimatePresence initial={false}>
           {index > 0 && (
-          <motion.div
-            key={index}
-            initial={{ clipPath: 'inset(0 100% 0 0)' }}
-            animate={{ clipPath: 'inset(0 0 0 0)' }}
-            exit={{ clipPath: 'inset(0 0 0 100%)' }}
-            transition={{ duration: 1.2, ease: [0.76, 0, 0.24, 1] }}
-            className="absolute inset-0 bg-cover bg-center"
-            style={{ backgroundImage: `url(${bgImages[index - 1]})` }}
-          />
+            <motion.div
+              key={index}
+              initial={{ clipPath: 'inset(0 100% 0 0)' }}
+              animate={{ clipPath: 'inset(0 0 0 0)' }}
+              exit={{ clipPath: 'inset(0 0 0 100%)' }}
+              transition={{ duration: 1.2, ease: [0.76, 0, 0.24, 1] }}
+              className="absolute inset-0 bg-cover bg-center scale-[1.02]"
+              style={{ backgroundImage: `url(${bgImages[index - 1]})` }}
+            />
           )}
         </AnimatePresence>
         <video
@@ -396,489 +409,1066 @@ export default function DininggasanHome() {
           onEnded={() => setIndex(1)}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${index > 0 ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
         />
-        <div className="absolute inset-0 bg-black/60" />
-        <div className="relative z-10 text-center px-6">
-          <motion.span initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
-            className="inline-block text-[11px] font-semibold text-[#8b7355] uppercase tracking-[0.15em] mb-8">
-            Catarman, Camiguin
-          </motion.span>
-          <motion.h1 initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
-            className="text-center font-delmon text-5xl sm:text-7xl md:text-8xl lg:text-9xl font-light text-white tracking-[-0.03em] mb-4 sm:mb-6 leading-[0.9] uppercase">
+        {/* Layered atmospheric gradient scrim instead of flat muddy overlay */}
+        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/30 to-[#141311]/92" />
+
+        {/* Top spacer for fixed nav */}
+        <div className="h-24 shrink-0" />
+
+        {/* Center Editorial Title & Primary/Secondary CTA */}
+        <div className="relative z-10 max-w-5xl mx-auto px-6 text-center py-8 sm:py-12">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6 }}
+            className="inline-flex items-center gap-3 mb-6 sm:mb-8"
+          >
+            <span className="h-px w-8 bg-[#C7B293]/70 hidden sm:inline-block" />
+            <span className="font-montserrat text-[10px] sm:text-[11px] font-medium text-[#E4D5BE] uppercase tracking-[0.28em]">
+              Catarman, Camiguin · 9°08&apos;N 124°43&apos;E
+            </span>
+            <span className="h-px w-8 bg-[#C7B293]/70 hidden sm:inline-block" />
+          </motion.div>
+
+          <motion.h1
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, delay: 0.08 }}
+            className="text-center font-delmon text-5xl sm:text-7xl md:text-8xl lg:text-[7.25rem] font-light text-[#FAF8F4] tracking-[-0.02em] leading-[0.88] uppercase"
+          >
             Dininggasan
-            <span className="block font-sans text-lg sm:text-xl md:text-2xl lg:text-3xl font-light tracking-[0.05em] mt-2">Riverside Inn</span>
+            <span className="block font-editorial italic font-normal normal-case text-2xl sm:text-3xl md:text-4xl text-[#E4D5BE] tracking-[0.04em] mt-3">
+              Riverside Inn &amp; Sanctuary
+            </span>
           </motion.h1>
-          <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}
-            className="text-base sm:text-lg md:text-xl text-white/70 font-normal leading-relaxed mb-8 sm:mb-12 max-w-xl mx-auto">
-            Comfortable rooms, scenic riverside function room, and pickleball — your Camiguin experience starts here.
+
+          <motion.p
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, delay: 0.16 }}
+            className="text-sm sm:text-base md:text-lg text-white/75 font-normal leading-relaxed mt-6 mb-9 max-w-xl mx-auto"
+          >
+            Twelve serene riverside rooms, an eighty-guest event hall, and complimentary pickleball — unhurried island hospitality in the heart of Catarman.
           </motion.p>
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-[540px] mx-auto w-full px-2">
+
+          {/* Clear Dual-Path Luxury CTA Hierarchy (Primary vs Secondary) */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.7, delay: 0.24 }}
+            className="flex flex-col sm:flex-row items-center justify-center gap-4"
+          >
             <button
+              type="button"
               onClick={openRoomModal}
-              className="group w-full px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#8b7355] to-[#a58b66] hover:from-[#7d664a] hover:to-[#967d59] border border-[#b89f7a]/40 text-white shadow-xl shadow-black/30 hover:shadow-[#8b7355]/40 hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-between gap-3 text-left"
+              className="group w-full sm:w-auto px-8 py-4 rounded-full bg-[#FAF8F4] hover:bg-white text-[#1C1B19] font-montserrat text-[11px] font-semibold uppercase tracking-[0.2em] shadow-2xl shadow-black/30 hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-center gap-3 cursor-pointer"
             >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                  <UilBedDouble size="19" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-bold leading-tight">Book a Room</span>
-                  <span className="block text-[11px] text-white/80 font-medium mt-0.5 truncate">
-                    From ₱{roomPrice.toLocaleString()} / night
-                  </span>
-                </span>
-              </span>
-              <UilArrowRight size="16" className="shrink-0 text-white/80 group-hover:translate-x-1 transition-transform" />
+              <span>Reserve Your Stay</span>
+              <UilArrowRight size="15" className="group-hover:translate-x-1 transition-transform" />
             </button>
 
             <button
+              type="button"
               onClick={() => openFunctionRoomModal()}
-              className="group w-full px-5 py-3.5 rounded-2xl bg-white/12 hover:bg-white backdrop-blur-md border border-white/35 hover:border-white text-white hover:text-[#1d1d1f] shadow-xl shadow-black/30 hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-between gap-3 text-left"
+              className="group w-full sm:w-auto px-7 py-4 rounded-full bg-white/8 hover:bg-white/15 backdrop-blur-md border border-white/25 hover:border-white/50 text-[#FAF8F4] font-montserrat text-[11px] font-medium uppercase tracking-[0.18em] transition-all flex items-center justify-center gap-2.5 cursor-pointer"
             >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-white/15 group-hover:bg-[#8b7355]/15 group-hover:text-[#8b7355] flex items-center justify-center shrink-0 transition-colors">
-                  <UilBuilding size="19" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-bold leading-tight">Reserve Venue</span>
-                  <span className="block text-[11px] text-white/75 group-hover:text-[#6e6e73] font-medium mt-0.5 truncate transition-colors">
-                    Function Room · From ₱2,000
-                  </span>
-                </span>
-              </span>
-              <UilArrowRight size="16" className="shrink-0 opacity-80 group-hover:translate-x-1 transition-transform" />
+              <span>Inquire for Events</span>
+              <UilArrowRight size="14" className="text-[#E4D5BE] group-hover:translate-x-1 transition-transform" />
             </button>
           </motion.div>
         </div>
+
+        {/* Anchored Bottom Luxury Quick-Booking Bar (Live Availability + 1-Click Prefill) */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.75, delay: 0.34 }}
+          className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pb-8 sm:pb-10"
+        >
+          <div className="bg-[#FAF8F4]/95 backdrop-blur-2xl rounded-2xl sm:rounded-full border border-white/40 shadow-2xl shadow-black/40 p-3 sm:pl-6 sm:pr-2.5 sm:py-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-12 gap-3 sm:gap-2 items-center">
+              <div className="sm:col-span-3 px-2 sm:border-r border-[#E6DFD3]">
+                <label className="block font-montserrat text-[9px] font-semibold uppercase tracking-[0.18em] text-[#8B7355] mb-0.5">
+                  Check-in
+                </label>
+                <input
+                  type="date"
+                  value={checkIn.toISOString().split('T')[0]}
+                  onChange={e => {
+                    if (!e.target.value) return;
+                    const d = new Date(e.target.value + 'T14:00:00');
+                    setCheckIn(d);
+                    if (checkOut.getTime() <= d.getTime()) {
+                      setCheckOut(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12));
+                    }
+                  }}
+                  className="w-full bg-transparent text-xs sm:text-[13px] font-semibold text-[#1C1B19] outline-none cursor-pointer tabular-price"
+                />
+              </div>
+
+              <div className="sm:col-span-3 px-2 sm:border-r border-[#E6DFD3]">
+                <label className="block font-montserrat text-[9px] font-semibold uppercase tracking-[0.18em] text-[#8B7355] mb-0.5">
+                  Check-out
+                </label>
+                <input
+                  type="date"
+                  value={checkOut.toISOString().split('T')[0]}
+                  onChange={e => {
+                    if (!e.target.value) return;
+                    const d = new Date(e.target.value + 'T12:00:00');
+                    setCheckOut(
+                      d.getTime() > checkIn.getTime()
+                        ? d
+                        : new Date(checkIn.getFullYear(), checkIn.getMonth(), checkIn.getDate() + 1, 12),
+                    );
+                  }}
+                  className="w-full bg-transparent text-xs sm:text-[13px] font-semibold text-[#1C1B19] outline-none cursor-pointer tabular-price"
+                />
+              </div>
+
+              <div className="col-span-2 sm:col-span-3 px-2 flex items-center justify-between sm:justify-start gap-3">
+                <div>
+                  <span className="block font-montserrat text-[9px] font-semibold uppercase tracking-[0.18em] text-[#8B7355]">
+                    Live Availability
+                  </span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        availableRoomNumbers.length > 0 ? 'bg-emerald-600' : 'bg-rose-500'
+                      }`}
+                    />
+                    <span className="text-xs font-semibold text-[#1C1B19] tabular-price">
+                      {availableRoomNumbers.length > 0
+                        ? `${availableRoomNumbers.length} of ${DININGGASAN_ROOM_COUNT} rooms free`
+                        : 'Fully booked'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="col-span-2 sm:col-span-3">
+                <button
+                  type="button"
+                  onClick={openRoomModal}
+                  className="w-full py-3.5 px-5 rounded-xl sm:rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span className="tabular-price">Book · ₱{roomTotal.toLocaleString()}</span>
+                  <UilArrowRight size="13" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </motion.div>
       </section>
 
       {latestBroadcast && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-3 flex items-start gap-3">
-          <UilExclamationCircle size="18" className="text-amber-600 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <span className="text-[10px] font-bold text-amber-700 uppercase tracking-widest">Island Alert</span>
-            <p className="text-sm text-amber-900 font-medium">{latestBroadcast.message}</p>
+        <div className="bg-[#F3EFE8] border-b border-[#E6DFD3] px-6 py-3.5 flex items-start gap-3">
+          <UilExclamationCircle size="18" className="text-[#8B7355] shrink-0 mt-0.5" />
+          <div className="flex-1 max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.2em] mr-2">
+                Island Notice
+              </span>
+              <span className="text-sm text-[#1C1B19] font-medium">{latestBroadcast.message}</span>
+            </div>
+            <button
+              onClick={() => setLatestBroadcast(null)}
+              className="text-[#8B7355] hover:text-[#1C1B19] text-xs font-semibold uppercase tracking-wider shrink-0 cursor-pointer"
+            >
+              Dismiss
+            </button>
           </div>
-          <button onClick={() => setLatestBroadcast(null)} className="text-amber-500 hover:text-amber-700 text-xs font-bold">Dismiss</button>
         </div>
       )}
 
-      <section id="about" className="max-w-5xl mx-auto px-6 py-32">
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-          className="text-center mb-24">
-          <span className="text-[11px] font-semibold text-[#8b7355] uppercase tracking-[0.15em]">About</span>
-          <h2 className="text-4xl md:text-5xl font-light text-[#1d1d1f] tracking-[-0.02em] mt-3 mb-5">
-            Welcome to Dininggasan
-          </h2>
-          <p className="text-[#6e6e73] text-lg leading-relaxed max-w-2xl mx-auto">
-            Situated in the heart of Catarman, Camiguin, Dininggasan offers comfortable accommodations,
-            a versatile function room for events, and a pickleball court for some friendly fun.
-          </p>
-        </motion.div>
+      {/* ── SECTION 2: A SENSE OF PLACE (EDITORIAL INTRO + EXPERIENCE PILLARS) ── */}
+      <section id="about" className="max-w-6xl mx-auto px-6 py-24 sm:py-32">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-end mb-16 sm:mb-20">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="lg:col-span-6"
+          >
+            <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
+              A Sense of Place
+            </span>
+            <h2 className="font-editorial text-4xl sm:text-5xl md:text-6xl font-normal text-[#1C1B19] tracking-[-0.01em] leading-[1.05] mt-3">
+              Unhurried riverside living in Catarman.
+            </h2>
+          </motion.div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[
-            { title: 'Rooms', badge: `₱${roomPrice.toLocaleString()}/night`, description: `${DININGGASAN_ROOM_COUNT} rooms · up to ${MAX_ADULTS} guests. Perfect for families, groups, and travelers.`, action: 'Book a Room', onClick: openRoomModal, primary: false },
-            { title: 'Function Room', badge: 'From ₱2,000 / 3 hrs', description: 'Morning session until 5:00 PM (+₱200/hr) or night until 12:00 AM (₱3,000, +₱300/hr). Tables & chairs included.', action: 'Reserve Function Room', onClick: () => openFunctionRoomModal(), primary: true },
-            { title: 'Pickleball Court', badge: 'Free for guests', description: 'Enjoy a game on our pickleball court. ₱150/hr for non-guests, free for registered in-house guests.', action: 'View Rates & Hours', onClick: () => setShowPickleballModal(true), primary: false },
-          ].map((item, i) => (
-            <motion.div key={item.title} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }} transition={{ delay: i * 0.08 }}
-              className="relative bg-white rounded-2xl border border-[#e8e8ed] p-8 hover:shadow-lg hover:shadow-black/[0.04] hover:border-[#8b7355]/40 transition-all group flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <h3 className="text-xl font-semibold text-[#1d1d1f] tracking-[-0.01em]">{item.title}</h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f5f5f7] text-[#8b7355] shrink-0">
-                    {item.badge}
-                  </span>
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: 0.08 }}
+            className="lg:col-span-6 space-y-6"
+          >
+            <p className="text-[#5C574F] text-base sm:text-lg leading-relaxed">
+              Nestled within the Dininggasan Tourism Complex, our inn brings together spacious group accommodations, an air-conditioned riverside function hall, and an open-air pickleball court — designed for effortless stays and memorable island gatherings.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-[#E6DFD3]">
+              {[
+                { value: `${DININGGASAN_ROOM_COUNT}`, label: 'Private Rooms' },
+                { value: `Up to ${MAX_ADULTS}`, label: 'Guests / Room' },
+                { value: `${FR_MAX_CAPACITY} Pax`, label: 'Event Capacity' },
+                { value: 'Free', label: 'Guest Pickleball' },
+              ].map((stat) => (
+                <div key={stat.label}>
+                  <p className="font-editorial text-2xl sm:text-3xl font-medium text-[#1C1B19] tabular-price">
+                    {stat.value}
+                  </p>
+                  <p className="font-montserrat text-[10px] uppercase tracking-[0.16em] text-[#8A8378] mt-1">
+                    {stat.label}
+                  </p>
                 </div>
-                <p className="text-[#6e6e73] text-sm leading-relaxed mb-8">{item.description}</p>
+              ))}
+            </div>
+          </motion.div>
+        </div>
+
+        {/* Experience Index with Clear Tiered Hierarchy: Rooms (Primary) -> Events (Secondary) -> Pickleball (Tertiary) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Primary Pillar: Accommodations */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="relative bg-white rounded-2xl border border-[#8B7355]/35 p-8 shadow-[0_16px_44px_-16px_rgba(28,27,25,0.08)] flex flex-col justify-between overflow-hidden"
+          >
+            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#8B7355] via-[#B49A74] to-[#8B7355]" />
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em] text-[#8B7355]">
+                  01 · Stay
+                </span>
+                <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F3EFE8] text-[#1C1B19] tabular-price">
+                  ₱{roomPrice.toLocaleString()} / night
+                </span>
               </div>
-              <button onClick={item.onClick}
-                className={`w-full py-3 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${
-                  item.primary
-                    ? 'bg-[#8b7355] hover:bg-[#725e45] text-white shadow-sm'
-                    : 'bg-[#f5f5f7] hover:bg-[#1d1d1f] text-[#1d1d1f] hover:text-white'
-                }`}>
-                <span>{item.action}</span>
-                <UilArrowRight size="14" />
-              </button>
-            </motion.div>
-          ))}
+              <h3 className="font-editorial text-3xl font-medium text-[#1C1B19] mb-3">
+                Private Rooms
+              </h3>
+              <p className="text-[#5C574F] text-sm leading-relaxed mb-8">
+                {DININGGASAN_ROOM_COUNT} spacious, air-conditioned rooms accommodating up to {MAX_ADULTS} guests each — ideal for families, barkadas, and island retreats.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openRoomModal}
+              className="w-full py-3.5 px-5 rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <span>Reserve a Room</span>
+              <UilArrowRight size="14" />
+            </button>
+          </motion.div>
+
+          {/* Secondary Pillar: Function Room */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: 0.08 }}
+            className="bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/40 p-8 transition-all flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em] text-[#8A8378]">
+                  02 · Gather
+                </span>
+                <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F3EFE8] text-[#5C574F] tabular-price">
+                  From ₱2,000 / 3 hrs
+                </span>
+              </div>
+              <h3 className="font-editorial text-3xl font-medium text-[#1C1B19] mb-3">
+                Function Room
+              </h3>
+              <p className="text-[#5C574F] text-sm leading-relaxed mb-8">
+                Host up to {FR_MAX_CAPACITY} guests in our air-conditioned hall. Morning and evening sessions include tables &amp; chairs, with optional sound system.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openFunctionRoomModal()}
+              className="w-full py-3.5 px-5 rounded-full bg-[#F3EFE8] hover:bg-[#1C1B19] text-[#1C1B19] hover:text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <span>Reserve Venue</span>
+              <UilArrowRight size="14" />
+            </button>
+          </motion.div>
+
+          {/* Tertiary Pillar: Pickleball */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: 0.16 }}
+            className="bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/40 p-8 transition-all flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em] text-[#8A8378]">
+                  03 · Play
+                </span>
+                <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800">
+                  Free for Guests
+                </span>
+              </div>
+              <h3 className="font-editorial text-3xl font-medium text-[#1C1B19] mb-3">
+                Pickleball Court
+              </h3>
+              <p className="text-[#5C574F] text-sm leading-relaxed mb-8">
+                Open daily from 6:00 AM to 9:00 PM with paddles &amp; balls at the front desk. Complimentary for room guests; ₱150/hr for day visitors.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPickleballModal(true)}
+              className="w-full py-3.5 px-5 rounded-full border border-[#E6DFD3] hover:border-[#8B7355] text-[#1C1B19] hover:text-[#8B7355] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <span>Hours &amp; Court Rates</span>
+              <UilArrowRight size="14" />
+            </button>
+          </motion.div>
         </div>
       </section>
 
-      {/* Function Room Feature Section */}
-      <section id="function-room" className="bg-[#fafafa] py-32">
-        <div className="max-w-5xl mx-auto px-6">
-          <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-            className="text-center mb-16">
-            <span className="text-[11px] font-semibold text-[#8b7355] uppercase tracking-[0.15em]">Events & Meetings</span>
-            <h2 className="text-4xl md:text-5xl font-light text-[#1d1d1f] tracking-[-0.02em] mt-3">
-              Dininggasan Function Room
-            </h2>
-            <p className="text-[#6e6e73] text-base max-w-xl mx-auto mt-3">
-              An air-conditioned, versatile venue for seminars, workshops, reunions, and celebrations for up to 80 guests. Tables and chairs are included.
+      {/* ── SECTION 3: FLAGSHIP ACCOMMODATIONS + LIVE ROOM AVAILABILITY ── */}
+      <section id="rooms" className="bg-[#F3EFE8] py-24 sm:py-32 border-y border-[#E6DFD3]">
+        <div className="max-w-6xl mx-auto px-6">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14"
+          >
+            <div>
+              <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
+                Accommodations
+              </span>
+              <h2 className="font-editorial text-4xl sm:text-5xl md:text-6xl font-normal text-[#1C1B19] tracking-[-0.01em] mt-2">
+                The Dininggasan Room
+              </h2>
+            </div>
+            <p className="text-[#5C574F] text-sm sm:text-base max-w-md leading-relaxed">
+              Thoughtfully sized for both intimate getaways and full family stays, with transparent per-room nightly pricing and zero hidden guest surcharges up to {MAX_ADULTS} pax.
             </p>
           </motion.div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-            {/* Morning Session Card */}
-            <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-              className="bg-white rounded-2xl border border-[#e8e8ed] p-8 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-              <div>
-                <div className="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center text-amber-700 mb-5">
-                  <UilSun size="24" />
-                </div>
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-xl font-bold text-[#1d1d1f]">Morning Session</h3>
-                  <span className="text-xl font-bold text-[#8b7355]">₱2,000</span>
-                </div>
-                <p className="text-xs text-[#8b7355] font-semibold mb-4">First 3 hours · Concludes by 5:00 PM</p>
-                <p className="text-sm text-[#6e6e73] leading-relaxed mb-6">
-                  Ideal for morning seminars, workshops, business meetings, or family daytime gatherings.
-                </p>
-                <div className="space-y-2 text-xs text-[#6e6e73] border-t border-[#e8e8ed] pt-4 mb-6">
-                  <p>• Extra hours: <span className="font-bold text-[#1d1d1f]">₱200 / hour</span></p>
-                  <p>• Tables and chairs included</p>
-                  <p>• Air-conditioned & catering ready</p>
-                </div>
+          {/* Editorial Asymmetric Room Showcase */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-0 rounded-3xl overflow-hidden bg-[#FAF8F4] border border-[#E6DFD3] shadow-[0_24px_60px_-24px_rgba(28,27,25,0.12)] mb-10"
+          >
+            {/* Left: Framed Editorial Photography */}
+            <div
+              onClick={() => setActiveLightboxImage(DININGGASAN_IMAGES.roomInterior)}
+              className="lg:col-span-7 relative min-h-[300px] sm:min-h-[420px] group cursor-pointer overflow-hidden"
+            >
+              <img
+                src={DININGGASAN_IMAGES.roomInterior}
+                alt="Dininggasan Room Interior"
+                className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+              <div className="absolute top-5 left-5 flex items-center gap-2">
+                <span className="px-3.5 py-1.5 rounded-full bg-[#1C1B19]/75 backdrop-blur-md text-[#FAF8F4] font-montserrat text-[10px] font-semibold uppercase tracking-[0.18em]">
+                  {DININGGASAN_ROOM_COUNT} Units Available
+                </span>
               </div>
-              <button
-                onClick={() => openFunctionRoomModal('09:00', '12:00')}
-                className="w-full py-3.5 bg-[#1d1d1f] hover:bg-[#2d2d2f] text-white rounded-xl text-xs font-bold transition-all active:scale-[0.98] flex items-center justify-center gap-2"
-              >
-                <span>Reserve Morning Session</span>
-                <UilArrowRight size="14" />
-              </button>
-            </motion.div>
-
-            {/* Night Session Card */}
-            <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: 0.1 }}
-              className="bg-white rounded-2xl border border-[#e8e8ed] p-8 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-              <div>
-                <div className="w-12 h-12 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-700 mb-5">
-                  <UilMoon size="24" />
+              <div className="absolute bottom-5 left-5 right-5 flex items-end justify-between">
+                <div className="flex flex-wrap gap-2">
+                  {['Air Conditioned', 'Hot & Cold Shower', 'Free Wi-Fi', 'Free Pickleball'].map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-3 py-1 rounded-full bg-white/88 backdrop-blur-md text-[#1C1B19] text-[11px] font-medium"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                 </div>
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-xl font-bold text-[#1d1d1f]">Night Session</h3>
-                  <span className="text-xl font-bold text-[#8b7355]">₱3,000</span>
-                </div>
-                <p className="text-xs text-[#8b7355] font-semibold mb-4">First 3 hours · Concludes by 12:00 AM</p>
-                <p className="text-sm text-[#6e6e73] leading-relaxed mb-6">
-                  Great for birthday parties, dinner celebrations, reunions, and festive evening events.
-                </p>
-                <div className="space-y-2 text-xs text-[#6e6e73] border-t border-[#e8e8ed] pt-4 mb-6">
-                  <p>• Extra hours: <span className="font-bold text-[#1d1d1f]">₱300 / hour</span></p>
-                  <p>• Tables and chairs included</p>
-                  <p>• Sound system & court add-ons available</p>
-                </div>
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[11px] font-medium">
+                  <Expand className="w-3.5 h-3.5" />
+                  View
+                </span>
               </div>
-              <button
-                onClick={() => openFunctionRoomModal('18:00', '21:00')}
-                className="w-full py-3.5 bg-[#8b7355] hover:bg-[#725e45] text-white rounded-xl text-xs font-bold transition-all active:scale-[0.98] flex items-center justify-center gap-2"
-              >
-                <span>Reserve Night Session</span>
-                <UilArrowRight size="14" />
-              </button>
-            </motion.div>
-          </div>
+            </div>
 
-          {/* Add-ons & Inclusions Banner */}
-          <div className="bg-white rounded-2xl border border-[#e8e8ed] p-6 sm:p-8 flex flex-col md:flex-row items-center justify-between gap-6">
-            <div className="space-y-1.5 text-center md:text-left">
-              <span className="text-[10px] font-bold text-[#8b7355] uppercase tracking-widest">Available Add-ons</span>
-              <h4 className="text-lg font-bold text-[#1d1d1f]">Sound System & Pickleball Court Access</h4>
-              <p className="text-xs text-[#6e6e73] max-w-xl">
-                Add a full sound system (₱1,800 flat for entire duration) or pickleball court access (₱150/hr) right inside your reservation.
-              </p>
+            {/* Right: Rate & Direct Booking Panel */}
+            <div className="lg:col-span-5 p-8 sm:p-10 flex flex-col justify-between">
+              <div>
+                <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.22em] text-[#8B7355]">
+                  Direct Rate · Best Value
+                </span>
+                <div className="flex items-baseline gap-2 mt-3 pb-6 border-b border-[#E6DFD3]">
+                  <span className="font-editorial text-5xl font-medium text-[#1C1B19] tabular-price">
+                    ₱{roomPrice.toLocaleString()}
+                  </span>
+                  <span className="text-sm text-[#8A8378] font-medium">/ room · night</span>
+                </div>
+
+                <ul className="space-y-3.5 py-6 text-sm text-[#5C574F]">
+                  <li className="flex items-center justify-between">
+                    <span>Maximum Capacity</span>
+                    <span className="font-semibold text-[#1C1B19]">Up to {MAX_ADULTS} Guests</span>
+                  </li>
+                  <li className="flex items-center justify-between">
+                    <span>Check-in / Check-out</span>
+                    <span className="font-semibold text-[#1C1B19]">2:00 PM / 12:00 PM</span>
+                  </li>
+                  <li className="flex items-center justify-between">
+                    <span>Reservation Flexibility</span>
+                    <span className="font-semibold text-[#8B7355]">
+                      {roomDpInfo.allowed ? roomDpInfo.label : 'Full Payment'}
+                    </span>
+                  </li>
+                  <li className="flex items-center justify-between">
+                    <span>Complimentary Perk</span>
+                    <span className="font-semibold text-emerald-800">Free Pickleball Court</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="space-y-3 pt-4 border-t border-[#E6DFD3]">
+                <button
+                  type="button"
+                  onClick={openRoomModal}
+                  className="w-full py-4 px-6 rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.2em] transition-colors flex items-center justify-center gap-2.5 shadow-lg shadow-black/10 cursor-pointer"
+                >
+                  <span>Reserve This Room</span>
+                  <UilArrowRight size="15" />
+                </button>
+                <p className="text-[11px] text-center text-[#8A8378]">
+                  Instant room number assignment · Direct Landbank transfer
+                </p>
+              </div>
             </div>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
-              <button
-                onClick={() => openFunctionRoomModal()}
-                className="px-6 py-3.5 bg-[#8b7355] hover:bg-[#725e45] text-white text-xs font-bold rounded-xl shadow-md shadow-[#8b7355]/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2 shrink-0"
-              >
-                <span>Reserve Function Room</span>
-                <UilArrowRight size="14" />
-              </button>
-              <button
-                onClick={() => navigate('/function-room')}
-                className="px-5 py-3.5 bg-[#f5f5f7] hover:bg-[#e8e8ed] text-[#1d1d1f] text-xs font-semibold rounded-xl transition-all flex items-center justify-center gap-1.5 shrink-0"
-              >
-                <UilCalendarAlt size="14" className="text-[#8b7355]" />
-                <span>Check Calendar</span>
-              </button>
+          </motion.div>
+
+          {/* Interactive Live Room Availability Architectural Board */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="bg-[#FAF8F4] border border-[#E6DFD3] rounded-3xl p-6 sm:p-8"
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6 mb-6 border-b border-[#E6DFD3]">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.22em] text-[#8B7355]">
+                    Live Room Availability
+                  </span>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-price ${
+                      availableRoomNumbers.length > 0
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                        : 'bg-rose-50 text-rose-700 border border-rose-200/80'
+                    }`}
+                  >
+                    {availableRoomNumbers.length} of {DININGGASAN_ROOM_COUNT} Free
+                  </span>
+                </div>
+                <p className="text-sm text-[#5C574F] mt-1 tabular-price">
+                  {checkIn.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} –{' '}
+                  {checkOut.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} ({nights} night{nights > 1 ? 's' : ''} · Estimated ₱{roomTotal.toLocaleString()})
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2 bg-white border border-[#E6DFD3] rounded-full px-4 py-2">
+                  <input
+                    type="date"
+                    value={checkIn.toISOString().split('T')[0]}
+                    onChange={e => {
+                      if (!e.target.value) return;
+                      const d = new Date(e.target.value + 'T14:00:00');
+                      setCheckIn(d);
+                      if (checkOut.getTime() <= d.getTime()) {
+                        setCheckOut(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12));
+                      }
+                    }}
+                    className="bg-transparent text-xs font-semibold text-[#1C1B19] outline-none cursor-pointer tabular-price"
+                  />
+                  <span className="text-xs text-[#8A8378]">→</span>
+                  <input
+                    type="date"
+                    value={checkOut.toISOString().split('T')[0]}
+                    onChange={e => {
+                      if (!e.target.value) return;
+                      const d = new Date(e.target.value + 'T12:00:00');
+                      setCheckOut(
+                        d.getTime() > checkIn.getTime()
+                          ? d
+                          : new Date(checkIn.getFullYear(), checkIn.getMonth(), checkIn.getDate() + 1, 12),
+                      );
+                    }}
+                    className="bg-transparent text-xs font-semibold text-[#1C1B19] outline-none cursor-pointer tabular-price"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={openRoomModal}
+                  className="px-5 py-2.5 rounded-full bg-[#8B7355] hover:bg-[#6E593F] text-white font-montserrat text-[10px] font-semibold uppercase tracking-[0.18em] transition-colors cursor-pointer"
+                >
+                  Book Selected Dates
+                </button>
+              </div>
             </div>
-          </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-12 gap-2.5">
+              {Array.from({ length: DININGGASAN_ROOM_COUNT }, (_, i) => {
+                const num = String(i + 1).padStart(2, '0');
+                const s = getRoomTile(num, checkIn, checkOut);
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => {
+                      if (s.status === 'available') openRoomModal();
+                    }}
+                    className={`border rounded-xl py-3 text-center transition-all ${s.color} ${
+                      s.status === 'available' ? 'cursor-pointer' : 'cursor-default opacity-85'
+                    }`}
+                  >
+                    <div className="font-mono text-xs font-bold">{num}</div>
+                    <div className="text-[10px] font-medium mt-0.5">{s.label}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 mt-5 pt-4 border-t border-[#E6DFD3] text-[11px] text-[#5C574F]">
+              <div className="flex items-center gap-4">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#FAF8F4] border border-[#E6DFD3] inline-block" /> Available
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-300 inline-block" /> Pending
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-rose-100 border border-rose-300 inline-block" /> Reserved
+                </span>
+              </div>
+              <span className="text-[#8A8378]">Click any available room tile to proceed to reservation</span>
+            </div>
+          </motion.div>
         </div>
       </section>
 
-      <section id="rooms" className="max-w-5xl mx-auto px-6 py-32">
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-          className="text-center mb-16">
-          <span className="text-[11px] font-semibold text-[#8b7355] uppercase tracking-[0.15em]">Rooms</span>
-          <h2 className="text-4xl md:text-5xl font-light text-[#1d1d1f] tracking-[-0.02em] mt-3">
-            Comfortable Stay in Catarman
-          </h2>
-          <p className="text-[#6e6e73] text-lg max-w-xl mx-auto mt-4">
-            {DININGGASAN_ROOM_COUNT} rooms, each good for up to {MAX_ADULTS} guests at ₱{roomPrice.toLocaleString()}/night. Ideal for families, groups, and travelers.
-          </p>
-        </motion.div>
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-          className="max-w-md mx-auto">
-          <div className="bg-white rounded-2xl border border-[#e8e8ed] overflow-hidden text-center">
-            <img src={DININGGASAN_IMAGES.roomInterior} alt="Dininggasan Room"
-              onClick={() => setActiveLightboxImage(DININGGASAN_IMAGES.roomInterior)}
-              className="w-full h-48 object-cover cursor-pointer hover:opacity-95 transition-opacity" 
-              title="Click to view full photo"
-            />
-            <div className="p-8">
-              <h3 className="text-2xl font-semibold text-[#1d1d1f] mb-2">Dininggasan Room</h3>
-              <p className="text-[#6e6e73] text-sm mb-1">Up to {MAX_ADULTS} guests · Free Wi-Fi · Air Conditioning</p>
-              <p className="text-3xl font-semibold text-[#1d1d1f] mb-6">₱{roomPrice.toLocaleString()}<span className="text-base font-normal text-[#6e6e73]">/night</span></p>
-              <button onClick={() => setShowRoomBooking(true)}
-                className="w-full px-7 py-3.5 rounded-xl bg-[#1d1d1f] text-white text-sm font-semibold hover:bg-[#2d2d2f] transition-all active:scale-[0.98]">
-                Book This Room
+      {/* ── SECTION 4: EVENTS & FUNCTION ROOM ── */}
+      <section id="function-room" className="max-w-6xl mx-auto px-6 py-24 sm:py-32">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center mb-14">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="lg:col-span-6"
+          >
+            <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
+              Events &amp; Gatherings
+            </span>
+            <h2 className="font-editorial text-4xl sm:text-5xl md:text-6xl font-normal text-[#1C1B19] tracking-[-0.01em] leading-[1.05] mt-2 mb-4">
+              The Riverside Function Room
+            </h2>
+            <p className="text-[#5C574F] text-base leading-relaxed mb-6">
+              An air-conditioned, catering-ready sanctuary for intimate weddings, corporate seminars, and family celebrations of up to {FR_MAX_CAPACITY} guests. Tables and chairs are thoughtfully included in every session.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => openFunctionRoomModal()}
+                className="px-6 py-3 rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <span>Reserve Venue</span>
+                <UilArrowRight size="14" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/function-room')}
+                className="px-6 py-3 rounded-full border border-[#E6DFD3] hover:border-[#8B7355] bg-white text-[#1C1B19] font-montserrat text-[11px] font-semibold uppercase tracking-[0.16em] transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <CalendarDays className="w-3.5 h-3.5 text-[#8B7355]" />
+                <span>Full Event Calendar</span>
               </button>
             </div>
-          </div>
-        </motion.div>
+          </motion.div>
 
-        {/* Tourist room availability strip */}
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-          className="mt-10 max-w-lg mx-auto bg-white border border-[#e8e8ed] rounded-2xl p-5 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-[#e8e8ed]">
-            <div>
-              <p className="text-xs font-bold text-[#1d1d1f] uppercase tracking-wider flex items-center gap-1.5">
-                <UilCalendarAlt size="14" className="text-[#8b7355]" />
-                Check Room Availability
-              </p>
-              <p className="text-[11px] text-[#6e6e73]">
-                {checkIn.toLocaleDateString()} – {checkOut.toLocaleDateString()} ({nights} night{nights > 1 ? 's' : ''})
-              </p>
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: 0.08 }}
+            className="lg:col-span-6"
+          >
+            <div
+              onClick={() => setActiveLightboxImage(DININGGASAN_IMAGES.buildingExterior)}
+              className="relative rounded-3xl overflow-hidden border border-[#E6DFD3] aspect-[16/10] group cursor-pointer shadow-sm"
+            >
+              <img
+                src={DININGGASAN_IMAGES.buildingExterior}
+                alt="Dininggasan Function Room Exterior"
+                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
+              <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-white">
+                <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em]">
+                  Up to {FR_MAX_CAPACITY} Guests · Air-Conditioned
+                </span>
+                <span className="text-[11px] bg-black/50 backdrop-blur-md px-3 py-1 rounded-full">
+                  Tables &amp; Chairs Included
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <input 
-                type="date" 
-                value={checkIn.toISOString().split('T')[0]}
-                onChange={e => {
-                  const d = new Date(e.target.value + 'T14:00:00');
-                  setCheckIn(d);
-                  if (checkOut.getTime() <= d.getTime()) {
-                    setCheckOut(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12));
-                  }
-                }}
-                className="px-2.5 py-1.5 bg-[#f5f5f7] border border-[#e8e8ed] rounded-lg text-xs font-semibold text-[#1d1d1f] focus:border-[#8b7355] outline-none"
-              />
-              <span className="text-xs text-[#86868b] font-medium">to</span>
-              <input 
-                type="date" 
-                value={checkOut.toISOString().split('T')[0]}
-                onChange={e => {
-                  const d = new Date(e.target.value + 'T12:00:00');
-                  setCheckOut(d.getTime() > checkIn.getTime() ? d : new Date(checkIn.getFullYear(), checkIn.getMonth(), checkIn.getDate() + 1, 12));
-                }}
-                className="px-2.5 py-1.5 bg-[#f5f5f7] border border-[#e8e8ed] rounded-lg text-xs font-semibold text-[#1d1d1f] focus:border-[#8b7355] outline-none"
-              />
+          </motion.div>
+        </div>
+
+        {/* Harmonized Session Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+          {/* Morning Session */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/50 p-8 transition-all flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-start justify-between gap-4 pb-5 mb-5 border-b border-[#E6DFD3]">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em] text-[#8B7355] mb-2">
+                    <UilSun size="13" /> Daytime · Until 5:00 PM
+                  </span>
+                  <h3 className="font-editorial text-3xl font-medium text-[#1C1B19]">Morning Session</h3>
+                </div>
+                <div className="text-right">
+                  <p className="font-editorial text-3xl font-medium text-[#1C1B19] tabular-price">₱2,000</p>
+                  <p className="text-[11px] text-[#8A8378]">First 3 hours</p>
+                </div>
+              </div>
+              <p className="text-sm text-[#5C574F] leading-relaxed mb-5">
+                Suited for executive meetings, workshops, seminars, and sunlit family reunions.
+              </p>
+              <ul className="space-y-2 text-xs text-[#5C574F] mb-8">
+                <li className="flex justify-between py-1 border-b border-[#F3EFE8]">
+                  <span>Succeeding hours</span>
+                  <span className="font-semibold text-[#1C1B19] tabular-price">+₱200 / hour</span>
+                </li>
+                <li className="flex justify-between py-1 border-b border-[#F3EFE8]">
+                  <span>Inclusions</span>
+                  <span className="font-semibold text-[#1C1B19]">Tables, chairs &amp; AC</span>
+                </li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => openFunctionRoomModal('09:00', '12:00')}
+              className="w-full py-3.5 px-5 rounded-full bg-[#F3EFE8] hover:bg-[#1C1B19] text-[#1C1B19] hover:text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Book Morning Session</span>
+              <UilArrowRight size="14" />
+            </button>
+          </motion.div>
+
+          {/* Evening Session */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ delay: 0.08 }}
+            className="bg-[#1C1B19] text-[#FAF8F4] rounded-2xl border border-[#2F2D29] p-8 transition-all flex flex-col justify-between"
+          >
+            <div>
+              <div className="flex items-start justify-between gap-4 pb-5 mb-5 border-b border-white/12">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em] text-[#D8C2A2] mb-2">
+                    <UilMoon size="13" /> Evening · Until 12:00 AM
+                  </span>
+                  <h3 className="font-editorial text-3xl font-medium text-[#FAF8F4]">Night Session</h3>
+                </div>
+                <div className="text-right">
+                  <p className="font-editorial text-3xl font-medium text-[#FAF8F4] tabular-price">₱3,000</p>
+                  <p className="text-[11px] text-white/60">First 3 hours</p>
+                </div>
+              </div>
+              <p className="text-sm text-white/70 leading-relaxed mb-5">
+                Designed for dinner receptions, milestone birthdays, and evening celebrations.
+              </p>
+              <ul className="space-y-2 text-xs text-white/75 mb-8">
+                <li className="flex justify-between py-1 border-b border-white/10">
+                  <span>Succeeding hours</span>
+                  <span className="font-semibold text-[#E4D5BE] tabular-price">+₱300 / hour</span>
+                </li>
+                <li className="flex justify-between py-1 border-b border-white/10">
+                  <span>Inclusions</span>
+                  <span className="font-semibold text-[#FAF8F4]">Tables, chairs &amp; AC</span>
+                </li>
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={() => openFunctionRoomModal('18:00', '21:00')}
+              className="w-full py-3.5 px-5 rounded-full bg-[#8B7355] hover:bg-[#A18765] text-white font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Book Night Session</span>
+              <UilArrowRight size="14" />
+            </button>
+          </motion.div>
+        </div>
+
+        {/* Optional Add-ons Strip */}
+        <div className="bg-[#F3EFE8] rounded-2xl border border-[#E6DFD3] px-6 py-5 flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 text-center sm:text-left">
+            <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.22em] text-[#8B7355]">
+              Bespoke Add-ons
+            </span>
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-6 gap-y-1 text-xs text-[#1C1B19]">
+              <span>
+                <strong>Sound System</strong> · ₱1,800 flat (full duration)
+              </span>
+              <span className="text-[#C7B293] hidden sm:inline">|</span>
+              <span>
+                <strong>Pickleball Access</strong> · ₱150 / hour
+              </span>
             </div>
           </div>
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-            {Array.from({ length: DININGGASAN_ROOM_COUNT }, (_, i) => {
-              const num = String(i + 1).padStart(2, '0');
-              const s = getRoomTile(num, checkIn, checkOut);
+          <button
+            type="button"
+            onClick={() => navigate('/function-room')}
+            className="text-xs font-semibold text-[#8B7355] hover:text-[#1C1B19] flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+          >
+            <span>Customize &amp; Check Dates</span>
+            <UilArrowRight size="13" />
+          </button>
+        </div>
+      </section>
+
+      {/* ── SECTION 5: AMENITIES & RIVERSIDE PICKLEBALL ── */}
+      <section id="facilities" className="bg-[#F3EFE8] py-24 sm:py-32 border-y border-[#E6DFD3]">
+        <div className="max-w-6xl mx-auto px-6">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="text-center max-w-2xl mx-auto mb-16"
+          >
+            <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
+              Amenities &amp; Recreation
+            </span>
+            <h2 className="font-editorial text-4xl sm:text-5xl font-normal text-[#1C1B19] mt-2">
+              Thoughtful Comforts, Included
+            </h2>
+          </motion.div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+            {amenities.map((amenity, i) => {
+              const Icon = amenity.icon;
               return (
-                <div key={num} className={`border rounded-lg py-2 text-center text-xs font-bold transition-all ${s.color}`}>
-                  <div>{num}</div>
-                  <div className="text-[9px] font-semibold">{s.label}</div>
-                </div>
+                <motion.div
+                  key={amenity.name}
+                  initial={{ opacity: 0, y: 14 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: i * 0.04 }}
+                  className="bg-[#FAF8F4] rounded-2xl border border-[#E6DFD3] p-6 flex items-start gap-4"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#F3EFE8] border border-[#E6DFD3] flex items-center justify-center text-[#8B7355] shrink-0">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#1C1B19]">{amenity.name}</h3>
+                    <p className="text-xs text-[#5C574F] mt-1 leading-relaxed">{amenity.detail}</p>
+                  </div>
+                </motion.div>
               );
             })}
           </div>
-          <div className="flex items-center justify-between mt-4 pt-3 border-t border-[#e8e8ed] text-[10px] text-[#6e6e73] font-medium">
-            <div className="flex gap-3">
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-gray-100 border border-gray-200 inline-block" /> Free</span>
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-yellow-100 border border-yellow-200 inline-block" /> Pending</span>
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded bg-red-100 border border-red-200 inline-block" /> Booked</span>
+
+          {/* Dedicated Pickleball Feature Banner */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            className="bg-white rounded-3xl border border-[#E6DFD3] p-7 sm:p-9 flex flex-col md:flex-row items-start md:items-center justify-between gap-6"
+          >
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#1F3D36] text-[#FAF8F4] flex items-center justify-center shrink-0">
+                <UilTennisBall size="22" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <h3 className="font-editorial text-2xl sm:text-3xl font-medium text-[#1C1B19]">
+                    Riverside Pickleball Court
+                  </h3>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200/70">
+                    Free for Room Guests
+                  </span>
+                </div>
+                <p className="text-sm text-[#5C574F] max-w-xl">
+                  Open daily 6:00 AM – 9:00 PM with paddles &amp; balls available at the front desk. Day visitors &amp; non-guests welcome at ₱150/hour.
+                </p>
+              </div>
             </div>
             <button
-              onClick={() => setShowRoomBooking(true)}
-              className="text-xs font-bold text-[#8b7355] hover:underline"
+              type="button"
+              onClick={() => setShowPickleballModal(true)}
+              className="px-6 py-3 rounded-full border border-[#1C1B19] hover:bg-[#1C1B19] text-[#1C1B19] hover:text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors shrink-0 cursor-pointer"
             >
-              Book Selected Dates →
+              Court Details
             </button>
-          </div>
-        </motion.div>
+          </motion.div>
+        </div>
       </section>
 
-      <section id="facilities" className="bg-[#fafafa] py-32">
-        <div className="max-w-5xl mx-auto px-6">
-          <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-            className="text-center mb-16">
-            <span className="text-[11px] font-semibold text-[#8b7355] uppercase tracking-[0.15em]">Amenities</span>
-            <h2 className="text-4xl md:text-5xl font-light text-[#1d1d1f] tracking-[-0.02em] mt-3">
-              Everything You Need
+      {/* ── SECTION 6: CURATED EDITORIAL GALLERY ── */}
+      <section id="gallery" className="max-w-6xl mx-auto px-6 py-24 sm:py-32">
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-12"
+        >
+          <div>
+            <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
+              Gallery
+            </span>
+            <h2 className="font-editorial text-4xl sm:text-5xl font-normal text-[#1C1B19] mt-2">
+              Glimpses of Dininggasan
             </h2>
-          </motion.div>
-          <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-            className="grid grid-cols-2 md:grid-cols-3 gap-3 max-w-2xl mx-auto">
-            {amenities.map((amenity, i) => (
-              <div key={i} className="flex items-center gap-3 px-5 py-3.5 rounded-xl bg-white border border-[#e8e8ed]">
-                <UilCheckCircle size="16" className="text-emerald-500 shrink-0" />
-                <span className="text-sm font-medium text-[#1d1d1f]">{amenity}</span>
-              </div>
-            ))}
-          </motion.div>
-        </div>
-      </section>
-
-      <section id="gallery" className="max-w-5xl mx-auto px-6 py-32">
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-          className="text-center mb-16">
-          <span className="text-[11px] font-semibold text-[#8b7355] uppercase tracking-[0.15em]">Gallery</span>
-          <h2 className="text-4xl md:text-5xl font-light text-[#1d1d1f] tracking-[-0.02em] mt-3">Our Place</h2>
+          </div>
+          <p className="text-xs text-[#8A8378] uppercase tracking-[0.16em] font-montserrat">
+            Select any photograph to view full screen
+          </p>
         </motion.div>
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-          className="overflow-hidden">
-          <div className="flex gap-3 gallery-marquee">
-            {[...bgImages, ...bgImages].map((img, i) => (
-              <div key={i} 
-                onClick={() => setActiveLightboxImage(img)}
-                className="w-72 aspect-[4/3] shrink-0 rounded-2xl bg-cover bg-center overflow-hidden cursor-pointer hover:scale-[1.02] transition-transform"
-                title="Click to view full photo"
-                style={{ backgroundImage: `url(${img})` }} />
-            ))}
-          </div>
-        </motion.div>
-      </section>
 
-      <section id="contact" className="max-w-5xl mx-auto px-6 py-32">
-        <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-          className="max-w-xl mx-auto text-center">
-          <div className="w-12 h-12 rounded-xl bg-[#f5f5f7] flex items-center justify-center mx-auto mb-5">
-            <UilMapMarker className="text-[#8b7355]" size="22" />
-          </div>
-          <h2 className="text-3xl font-semibold text-[#1d1d1f] tracking-[-0.01em] mb-2">Visit Us & Payment Details</h2>
-          <p className="text-[#6e6e73] mb-1">Dininggasan Tourism Complex, Catarman, Philippines, 9104</p>
-          <div className="flex flex-col items-center gap-2 mb-8">
-            <div className="flex items-center gap-1.5 text-sm font-medium text-[#8b7355]">
-              <UilPhone size="14" />
-              <span>{LANDBANK_DETAILS.phone}</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-sm font-medium text-[#8b7355]">
-              <UilEnvelopeAlt size="14" />
-              <a href={`mailto:${LANDBANK_DETAILS.email}`} className="hover:underline">{LANDBANK_DETAILS.email}</a>
-            </div>
-            <a href="https://www.facebook.com/profile.php?id=61591491051099" target="_blank" rel="noopener noreferrer"
-              className="flex items-center gap-1.5 text-sm font-medium text-[#8b7355] hover:underline">
-              <UilFacebook size="14" />
-              <span>LGU Catarman on Facebook</span>
-            </a>
-          </div>
-
-          {/* Bank Transfer Details */}
-          <div className="bg-[#fafafa] rounded-2xl p-6 border-2 border-[#8b7355]/20 mb-8">
-            <h3 className="text-sm font-semibold text-[#1d1d1f] mb-4">Bank Transfer Payment Details</h3>
-            <div className="space-y-3 text-left">
-              <div>
-                <p className="text-[10px] font-semibold text-[#6e6e73] uppercase tracking-wider mb-1">Account Name</p>
-                <p className="text-sm font-bold text-[#1d1d1f]">{LANDBANK_DETAILS.accountName}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-semibold text-[#6e6e73] uppercase tracking-wider mb-1">Account Number</p>
-                <p className="text-sm font-bold text-[#1d1d1f] font-mono">{LANDBANK_DETAILS.accountNumber}</p>
-              </div>
-              <div>
-                <p className="text-[10px] font-semibold text-[#6e6e73] uppercase tracking-wider mb-1">Bank</p>
-                <p className="text-sm font-bold text-[#1d1d1f]">{LANDBANK_DETAILS.bankName}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="w-full h-64 rounded-2xl bg-[#f5f5f7] overflow-hidden border border-[#e8e8ed]">
-            <iframe
-              src="https://www.openstreetmap.org/export/embed.html?bbox=124.7,9.12,124.73,9.15&layer=mapnik&marker=9.1333,124.7167"
-              width="100%" height="100%" style={{ border: 0 }}
-              title="Dininggasan Location"
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+          {/* Primary Anchor Photo */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            onClick={() => setActiveLightboxImage(bgImages[3])}
+            className="md:col-span-7 relative rounded-3xl overflow-hidden aspect-[4/3] md:aspect-auto md:min-h-[440px] group cursor-pointer border border-[#E6DFD3]"
+          >
+            <img
+              src={bgImages[3]}
+              alt="Dininggasan Tourism Complex Aerial View"
+              className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
             />
-          </div>
-        </motion.div>
-      </section>
-
-      <section className="relative bg-[#1d1d1f] py-28">
-        <div className="absolute inset-x-0 -top-16 md:-top-24 h-16 md:h-24 overflow-hidden" aria-hidden>
-          <svg className="wave-slide block w-[200%] h-full fill-[#1d1d1f]" preserveAspectRatio="none" viewBox="0 0 1200 120">
-            <path d="M0 60 C100 0 200 0 300 60 C400 120 500 120 600 60 C700 0 800 0 900 60 C1000 120 1100 120 1200 60 L1200 120 L0 120 Z" />
-          </svg>
-        </div>
-        <div className="max-w-5xl mx-auto px-6 text-center">
-          <motion.h2 initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
-            className="text-4xl md:text-5xl font-light text-white tracking-[-0.02em] mb-4">
-            Ready to Explore?
-          </motion.h2>
-          <motion.p initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: 0.05 }}
-            className="text-[#86868b] mb-10 max-w-md mx-auto">
-            Reserve a room, host your event, or just drop by.
-          </motion.p>
-          <motion.div initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: 0.1 }}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-[540px] mx-auto w-full px-2">
-            <button
-              onClick={openRoomModal}
-              className="group w-full px-5 py-3.5 rounded-2xl bg-gradient-to-r from-[#8b7355] to-[#a58b66] hover:from-[#7d664a] hover:to-[#967d59] border border-[#b89f7a]/40 text-white shadow-xl shadow-black/30 hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-between gap-3 text-left"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                  <UilBedDouble size="19" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-bold leading-tight">Book a Room</span>
-                  <span className="block text-[11px] text-white/80 font-medium mt-0.5 truncate">
-                    From ₱{roomPrice.toLocaleString()} / night
-                  </span>
-                </span>
-              </span>
-              <UilArrowRight size="16" className="shrink-0 text-white/80 group-hover:translate-x-1 transition-transform" />
-            </button>
-
-            <button
-              onClick={() => openFunctionRoomModal()}
-              className="group w-full px-5 py-3.5 rounded-2xl bg-white hover:bg-[#f5f5f7] border border-white text-[#1d1d1f] shadow-xl shadow-black/30 hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-between gap-3 text-left"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="w-10 h-10 rounded-xl bg-[#8b7355]/12 text-[#8b7355] flex items-center justify-center shrink-0">
-                  <UilBuilding size="19" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-bold leading-tight">Reserve Venue</span>
-                  <span className="block text-[11px] text-[#6e6e73] font-medium mt-0.5 truncate">
-                    Function Room · From ₱2,000
-                  </span>
-                </span>
-              </span>
-              <UilArrowRight size="16" className="shrink-0 text-[#8b7355] group-hover:translate-x-1 transition-transform" />
-            </button>
+            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent opacity-80 group-hover:opacity-100 transition-opacity" />
+            <span className="absolute bottom-5 left-5 font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em] text-white">
+              The Riverside Complex
+            </span>
           </motion.div>
-        </div>
-        <div className="max-w-5xl mx-auto px-6 mt-24 pt-8 border-t border-white/10 flex flex-col md:flex-row justify-between items-center gap-3">
-          <p className="text-[#a1a1a6] text-sm font-medium">Dininggasan · Catarman, Camiguin</p>
-          <p className="text-[#86868b] text-xs">Powered by Dininggasan</p>
+
+          {/* Companion Stacked Editorial Frames */}
+          <div className="md:col-span-5 grid grid-cols-2 gap-4">
+            {[
+              { src: bgImages[0], label: 'Guest Rooms', span: 'col-span-2 aspect-[16/10]' },
+              { src: bgImages[2], label: 'Exterior & Grounds', span: 'col-span-1 aspect-square' },
+              { src: bgImages[1], label: 'Catarman Views', span: 'col-span-1 aspect-square' },
+            ].map((photo, idx) => (
+              <motion.div
+                key={photo.label}
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true }}
+                transition={{ delay: 0.06 * (idx + 1) }}
+                onClick={() => setActiveLightboxImage(photo.src)}
+                className={`${photo.span} relative rounded-2xl overflow-hidden group cursor-pointer border border-[#E6DFD3]`}
+              >
+                <img
+                  src={photo.src}
+                  alt={photo.label}
+                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+                <span className="absolute bottom-3.5 left-4 font-montserrat text-[10px] font-semibold uppercase tracking-[0.18em] text-white">
+                  {photo.label}
+                </span>
+              </motion.div>
+            ))}
+          </div>
         </div>
       </section>
+
+      {/* ── SECTION 7: LOCATION, CONTACT & DIRECT BANK TRANSFER ── */}
+      <section id="contact" className="bg-[#F3EFE8] py-24 sm:py-32 border-t border-[#E6DFD3]">
+        <div className="max-w-6xl mx-auto px-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+            {/* Left Column: Direct Details & Landbank */}
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              className="lg:col-span-5 flex flex-col justify-between space-y-6"
+            >
+              <div>
+                <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
+                  Location &amp; Direct Booking
+                </span>
+                <h2 className="font-editorial text-4xl sm:text-5xl font-normal text-[#1C1B19] mt-2 mb-3">
+                  Visit Dininggasan
+                </h2>
+                <p className="text-sm text-[#5C574F] leading-relaxed mb-6">
+                  Dininggasan Tourism Complex, Catarman, Camiguin, Philippines 9104
+                </p>
+
+                <div className="space-y-2.5 text-sm">
+                  <a
+                    href={`tel:${LANDBANK_DETAILS.phone}`}
+                    className="flex items-center gap-3 text-[#1C1B19] hover:text-[#8B7355] transition-colors font-medium"
+                  >
+                    <UilPhone size="16" className="text-[#8B7355]" />
+                    <span>{LANDBANK_DETAILS.phone}</span>
+                  </a>
+                  <a
+                    href={`mailto:${LANDBANK_DETAILS.email}`}
+                    className="flex items-center gap-3 text-[#1C1B19] hover:text-[#8B7355] transition-colors font-medium break-all"
+                  >
+                    <UilEnvelopeAlt size="16" className="text-[#8B7355] shrink-0" />
+                    <span>{LANDBANK_DETAILS.email}</span>
+                  </a>
+                  <a
+                    href="https://www.facebook.com/profile.php?id=61591491051099"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-3 text-[#1C1B19] hover:text-[#8B7355] transition-colors font-medium"
+                  >
+                    <UilFacebook size="16" className="text-[#8B7355]" />
+                    <span>LGU Catarman on Facebook</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Direct Bank Transfer Card with One-Click Copy */}
+              <div className="bg-[#FAF8F4] rounded-2xl p-6 border border-[#E6DFD3]">
+                <div className="flex items-center justify-between gap-2 pb-4 mb-4 border-b border-[#E6DFD3]">
+                  <div>
+                    <span className="font-montserrat text-[9px] font-semibold uppercase tracking-[0.2em] text-[#8B7355] block">
+                      Official Payment Account
+                    </span>
+                    <h3 className="text-sm font-bold text-[#1C1B19] mt-0.5">
+                      {LANDBANK_DETAILS.bankName} Direct Transfer
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(LANDBANK_DETAILS.accountNumber, 'Account number')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Copy #</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <p className="font-montserrat text-[9px] font-semibold text-[#8A8378] uppercase tracking-[0.16em] mb-1">
+                      Account Name
+                    </p>
+                    <p className="font-bold text-[#1C1B19]">{LANDBANK_DETAILS.accountName}</p>
+                  </div>
+                  <div>
+                    <p className="font-montserrat text-[9px] font-semibold text-[#8A8378] uppercase tracking-[0.16em] mb-1">
+                      Account Number
+                    </p>
+                    <p className="font-bold text-[#1C1B19] font-mono tabular-price">
+                      {LANDBANK_DETAILS.accountNumber}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+
+            {/* Right Column: Framed Interactive Map */}
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ delay: 0.08 }}
+              className="lg:col-span-7 min-h-[340px] lg:min-h-[440px] rounded-3xl overflow-hidden border border-[#E6DFD3] bg-[#FAF8F4] shadow-sm"
+            >
+              <iframe
+                src="https://www.openstreetmap.org/export/embed.html?bbox=124.7,9.12,124.73,9.15&layer=mapnik&marker=9.1333,124.7167"
+                width="100%"
+                height="100%"
+                style={{ border: 0 }}
+                title="Dininggasan Location"
+              />
+            </motion.div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── SECTION 8: CLOSING SANCTUARY INVITATION & ARCHITECTURAL FOOTER ── */}
+      <footer className="bg-[#141311] text-[#FAF8F4] pt-24 pb-12">
+        <div className="max-w-4xl mx-auto px-6 text-center">
+          <span className="font-montserrat text-[10px] font-semibold text-[#C7B293] uppercase tracking-[0.28em]">
+            Direct Reservations
+          </span>
+          <h2 className="font-editorial text-4xl sm:text-6xl font-normal text-[#FAF8F4] tracking-[-0.01em] mt-4 mb-5">
+            Begin Your Camiguin Retreat
+          </h2>
+          <p className="text-white/65 text-sm sm:text-base max-w-md mx-auto mb-10 leading-relaxed">
+            Reserve your private riverside room or inquire about hosting your next gathering with instant confirmation.
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5">
+            <button
+              type="button"
+              onClick={openRoomModal}
+              className="w-full sm:w-auto px-9 py-4 rounded-full bg-[#FAF8F4] hover:bg-white text-[#1C1B19] font-montserrat text-[11px] font-semibold uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+            >
+              <span>Reserve a Room</span>
+              <UilArrowRight size="15" />
+            </button>
+            <button
+              type="button"
+              onClick={() => openFunctionRoomModal()}
+              className="w-full sm:w-auto px-8 py-4 rounded-full border border-white/25 hover:border-white/60 text-[#FAF8F4] font-montserrat text-[11px] font-medium uppercase tracking-[0.18em] transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Reserve Function Room</span>
+              <UilArrowRight size="14" className="text-[#C7B293]" />
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-6xl mx-auto px-6 mt-20 pt-8 border-t border-white/10 flex flex-col sm:flex-row justify-between items-center gap-4 text-xs text-white/50">
+          <div className="flex items-center gap-3">
+            <span className="font-editorial text-lg text-[#FAF8F4] tracking-wide">Dininggasan</span>
+            <span className="text-white/25">·</span>
+            <span>Catarman, Camiguin, Philippines</span>
+          </div>
+          <div className="flex items-center gap-6 font-montserrat text-[10px] uppercase tracking-[0.16em]">
+            <button type="button" onClick={() => document.getElementById('rooms')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-white transition-colors cursor-pointer">
+              Rooms
+            </button>
+            <button type="button" onClick={() => navigate('/function-room')} className="hover:text-white transition-colors cursor-pointer">
+              Events
+            </button>
+            <button type="button" onClick={() => document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-white transition-colors cursor-pointer">
+              Contact
+            </button>
+          </div>
+        </div>
+      </footer>
 
       {/* Room Booking Modal */}
       <AnimatePresence>
         {showRoomBooking && (
           <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="fixed inset-0 bg-white z-[60] flex flex-col overflow-y-auto no-scrollbar">
-            <div className="sticky top-0 bg-white/95 backdrop-blur-3xl z-10 px-5 md:px-6 pt-5 md:pt-6 pb-4 border-b border-[#e8e8ed]">
-              <div className="flex items-center gap-4">
+            className="fixed inset-0 bg-[#FAF8F4] z-[60] flex flex-col overflow-y-auto no-scrollbar">
+            <div className="sticky top-0 bg-[#FAF8F4]/95 backdrop-blur-2xl z-10 px-5 md:px-6 pt-5 md:pt-6 pb-4 border-b border-[#E6DFD3]">
+              <div className="flex items-center gap-4 max-w-lg mx-auto w-full">
                 <motion.button whileTap={{ scale: 0.9 }} onClick={() => { setShowRoomBooking(false); setRoomStatus('idle'); }}
-                  className="w-10 h-10 md:w-11 md:h-11 bg-[#f5f5f7] rounded-full flex items-center justify-center text-[#6e6e73] hover:bg-[#e8e8ed] transition-colors shrink-0">
+                  className="w-10 h-10 md:w-11 md:h-11 bg-[#F3EFE8] border border-[#E6DFD3] rounded-full flex items-center justify-center text-[#5C574F] hover:text-[#1C1B19] hover:border-[#8B7355] transition-colors shrink-0 cursor-pointer">
                   <UilArrowLeft size="20" />
                 </motion.button>
                 <div className="min-w-0">
-                  <h3 className="text-lg font-semibold text-[#1d1d1f] tracking-tight">Book a Room</h3>
-                  <p className="text-[11px] text-[#6e6e73]">Dininggasan · Catarman, Camiguin</p>
+                  <h3 className="font-editorial text-2xl font-medium text-[#1C1B19] leading-tight">Reserve Your Room</h3>
+                  <p className="font-montserrat text-[10px] uppercase tracking-[0.18em] text-[#8B7355]">Dininggasan · Catarman, Camiguin</p>
                 </div>
               </div>
             </div>
@@ -1096,16 +1686,16 @@ export default function DininggasanHome() {
         {showFunctionRoomBooking && (
           <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="fixed inset-0 bg-white z-[60] flex flex-col overflow-y-auto no-scrollbar">
-            <div className="sticky top-0 bg-white/95 backdrop-blur-3xl z-10 px-5 md:px-6 pt-5 md:pt-6 pb-4 border-b border-[#e8e8ed]">
-              <div className="flex items-center gap-4">
+            className="fixed inset-0 bg-[#FAF8F4] z-[60] flex flex-col overflow-y-auto no-scrollbar">
+            <div className="sticky top-0 bg-[#FAF8F4]/95 backdrop-blur-2xl z-10 px-5 md:px-6 pt-5 md:pt-6 pb-4 border-b border-[#E6DFD3]">
+              <div className="flex items-center gap-4 max-w-lg mx-auto w-full">
                 <motion.button whileTap={{ scale: 0.9 }} onClick={() => { setShowFunctionRoomBooking(false); setFrStatus('idle'); }}
-                  className="w-10 h-10 md:w-11 md:h-11 bg-[#f5f5f7] rounded-full flex items-center justify-center text-[#6e6e73] hover:bg-[#e8e8ed] transition-colors shrink-0">
+                  className="w-10 h-10 md:w-11 md:h-11 bg-[#F3EFE8] border border-[#E6DFD3] rounded-full flex items-center justify-center text-[#5C574F] hover:text-[#1C1B19] hover:border-[#8B7355] transition-colors shrink-0 cursor-pointer">
                   <UilArrowLeft size="20" />
                 </motion.button>
                 <div className="min-w-0">
-                  <h3 className="text-lg font-semibold text-[#1d1d1f] tracking-tight">Reserve Function Room</h3>
-                  <p className="text-[11px] text-[#6e6e73]">Dininggasan Tourism Complex · Catarman, Camiguin</p>
+                  <h3 className="font-editorial text-2xl font-medium text-[#1C1B19] leading-tight">Reserve Function Room</h3>
+                  <p className="font-montserrat text-[10px] uppercase tracking-[0.18em] text-[#8B7355]">Dininggasan Tourism Complex · Catarman</p>
                 </div>
               </div>
             </div>
@@ -1469,41 +2059,41 @@ export default function DininggasanHome() {
         {showPickleballModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-[#e8e8ed]">
+              className="bg-[#FAF8F4] rounded-3xl max-w-md w-full p-7 shadow-2xl relative border border-[#E6DFD3]">
               <button onClick={() => setShowPickleballModal(false)}
-                className="absolute top-4 right-4 p-2 text-gray-400 hover:text-gray-700 rounded-full hover:bg-gray-100 transition-colors">
+                className="absolute top-5 right-5 p-2 text-[#8A8378] hover:text-[#1C1B19] rounded-full hover:bg-[#F3EFE8] transition-colors cursor-pointer">
                 <UilTimes size="20" />
               </button>
-              <div className="w-12 h-12 rounded-xl bg-[#8b7355]/10 flex items-center justify-center text-[#8b7355] mb-4">
-                <UilTennisBall size="24" />
+              <div className="w-12 h-12 rounded-2xl bg-[#1F3D36] flex items-center justify-center text-[#FAF8F4] mb-4">
+                <UilTennisBall size="22" />
               </div>
-              <h3 className="text-xl font-bold text-[#1d1d1f] mb-1">Pickleball Court</h3>
-              <p className="text-xs text-[#8b7355] font-semibold uppercase tracking-wider mb-4">Dininggasan Tourism Complex</p>
+              <h3 className="font-editorial text-3xl font-medium text-[#1C1B19] mb-1">Pickleball Court</h3>
+              <p className="font-montserrat text-[10px] text-[#8B7355] font-semibold uppercase tracking-[0.2em] mb-5">Dininggasan Tourism Complex</p>
 
-              <div className="space-y-3 mb-6 text-sm text-[#6e6e73]">
-                <div className="flex justify-between items-center p-3 bg-[#fafafa] rounded-xl border border-[#e8e8ed]">
-                  <span className="font-medium text-[#1d1d1f]">Registered Room Guests</span>
-                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">FREE / Included</span>
+              <div className="space-y-3 mb-6 text-sm text-[#5C574F]">
+                <div className="flex justify-between items-center p-3.5 bg-white rounded-2xl border border-[#E6DFD3]">
+                  <span className="font-medium text-[#1C1B19]">Registered Room Guests</span>
+                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200/80">Complimentary</span>
                 </div>
-                <div className="flex justify-between items-center p-3 bg-[#fafafa] rounded-xl border border-[#e8e8ed]">
-                  <span className="font-medium text-[#1d1d1f]">Non-Guests / Day Visitors</span>
-                  <span className="font-bold text-[#1d1d1f]">₱150 / hour</span>
+                <div className="flex justify-between items-center p-3.5 bg-white rounded-2xl border border-[#E6DFD3]">
+                  <span className="font-medium text-[#1C1B19]">Day Visitors / Non-Guests</span>
+                  <span className="font-bold text-[#1C1B19] tabular-price">₱150 / hour</span>
                 </div>
-                <div className="p-3 bg-[#fafafa] rounded-xl border border-[#e8e8ed] text-xs space-y-1.5">
-                  <p><span className="font-semibold text-[#1d1d1f]">Court Hours:</span> 6:00 AM – 9:00 PM daily</p>
-                  <p><span className="font-semibold text-[#1d1d1f]">Equipment:</span> Paddles & balls available at the front desk</p>
-                  <p><span className="font-semibold text-[#1d1d1f]">Lighting:</span> Evening court lighting available upon request</p>
+                <div className="p-3.5 bg-[#F3EFE8] rounded-2xl border border-[#E6DFD3] text-xs space-y-1.5">
+                  <p><span className="font-semibold text-[#1C1B19]">Court Hours:</span> 6:00 AM – 9:00 PM daily</p>
+                  <p><span className="font-semibold text-[#1C1B19]">Equipment:</span> Paddles &amp; balls available at the front desk</p>
+                  <p><span className="font-semibold text-[#1C1B19]">Lighting:</span> Evening court lighting available upon request</p>
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <a href={`tel:${LANDBANK_DETAILS.phone}`}
-                  className="w-full py-3 bg-[#8b7355] hover:bg-[#725e45] text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-colors">
-                  <UilPhone size="16" />
+                  className="w-full py-3.5 bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] rounded-full font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors">
+                  <UilPhone size="15" />
                   Call Front Desk ({LANDBANK_DETAILS.phone})
                 </a>
                 <button onClick={() => setShowPickleballModal(false)}
-                  className="w-full py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-semibold transition-colors">
+                  className="w-full py-2.5 bg-transparent hover:bg-[#F3EFE8] text-[#5C574F] rounded-full text-xs font-semibold transition-colors cursor-pointer">
                   Close
                 </button>
               </div>
