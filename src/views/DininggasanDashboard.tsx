@@ -9,7 +9,17 @@ import {
   UilSetting, UilBookOpen, UilDollarSign, UilFileAlt, UilThumbsUp, UilChartPie, UilShieldCheck,
   UilAngleLeftB, UilAngleRightB
 } from '@/icons';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  APPLE_EASE,
+  IOS_SHEET_EASE,
+  SPRING_SNAPPY,
+  SPRING_TAB,
+  MODAL_TRANSITION,
+  SECTION_TRANSITION,
+  TAP_SCALE,
+  TAP_TILE,
+} from '../lib/motion';
 import { toast } from 'sonner';
 import ReviewsModule from '../components/business/ReviewsModule';
 import {
@@ -1019,7 +1029,18 @@ export default function DininggasanDashboard() {
     setChargeDescription('');
   };
 
-  const renderSidebarNav = (onSelect?: () => void) => (
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (zoomedReceiptUrl) setZoomedReceiptUrl(null);
+      else if (selectedBooking) setSelectedBooking(null);
+      else if (mobileSidebarOpen) setMobileSidebarOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomedReceiptUrl, selectedBooking, mobileSidebarOpen]);
+
+  const renderSidebarNav = (idPrefix: string, onSelect?: () => void) => (
     <nav className="p-4 space-y-6">
       {sidebarGroups.map((group) => (
         <div key={group.title}>
@@ -1034,18 +1055,25 @@ export default function DininggasanDashboard() {
                 <button
                   key={item.section}
                   onClick={() => { setActiveSection(item.section); onSelect?.(); }}
-                  className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all ${
+                  className={`relative w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl font-medium text-sm apple-press cursor-pointer ${
                     isActive
-                      ? 'bg-slate-800 text-white shadow-sm'
-                      : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                      ? 'text-white'
+                      : 'text-gray-600 hover:bg-gray-100/90 hover:text-gray-900'
                   }`}
                 >
-                  <span className="flex items-center gap-3 min-w-0">
+                  {isActive && (
+                    <motion.span
+                      layoutId={`${idPrefix}-sidebar-pill`}
+                      transition={SPRING_TAB}
+                      className="absolute inset-0 rounded-xl bg-slate-900 shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-3 min-w-0">
                     <item.icon size="17" className={isActive ? 'text-amber-300' : 'text-gray-400'} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {showBadge && (
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                    <span className={`relative z-10 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                       receiptsReadyCount > 0
                         ? 'bg-emerald-500 text-white'
                         : isActive ? 'bg-amber-400 text-slate-900' : 'bg-amber-100 text-amber-800'
@@ -1065,7 +1093,7 @@ export default function DininggasanDashboard() {
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Top Header */}
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-40">
+      <header className="apple-glass-admin border-b border-gray-200/80 sticky top-0 z-40">
         <div className="px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           {/* Brand */}
           <div className="flex items-center gap-3 shrink-0">
@@ -1110,29 +1138,52 @@ export default function DininggasanDashboard() {
       </header>
 
       {/* Mobile Sidebar Drawer */}
-      {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-black/40" onClick={() => setMobileSidebarOpen(false)} />
-          <aside className="relative w-72 max-w-[85vw] bg-white h-full shadow-2xl overflow-y-auto z-10">
-            <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
-              <span className="font-bold text-gray-900 text-sm">{businessName} Menu</span>
-              <button onClick={() => setMobileSidebarOpen(false)} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg">
-                <UilTimes size="18" />
-              </button>
-            </div>
-            {renderSidebarNav(() => setMobileSidebarOpen(false))}
-          </aside>
-        </div>
-      )}
+      <AnimatePresence>
+        {mobileSidebarOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22 }}
+              className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+              onClick={() => setMobileSidebarOpen(false)}
+            />
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.34, ease: IOS_SHEET_EASE }}
+              className="relative w-72 max-w-[85vw] bg-white/95 backdrop-blur-2xl h-full shadow-2xl overflow-y-auto z-10"
+            >
+              <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
+                <span className="font-bold text-gray-900 text-sm">{businessName} Menu</span>
+                <button onClick={() => setMobileSidebarOpen(false)} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg apple-press">
+                  <UilTimes size="18" />
+                </button>
+              </div>
+              {renderSidebarNav('mobile', () => setMobileSidebarOpen(false))}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       <div className="flex">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:block w-64 bg-white border-r border-gray-200 min-h-[calc(100vh-61px)] sticky top-[61px] self-start shrink-0">
-          {renderSidebarNav()}
+          {renderSidebarNav('desktop')}
         </aside>
 
         {/* Main Content */}
         <main className="flex-1 min-w-0 p-4 sm:p-6">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeSection}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={SECTION_TRANSITION}
+            >
           {activeSection === 'bookings' ? (
             <div className="space-y-5 max-w-[1440px] mx-auto">
               {/* Top Section Header with Search Bar & Primary Action */}
@@ -1166,19 +1217,25 @@ export default function DininggasanDashboard() {
                     )}
                   </div>
 
-                  <button
+                  <motion.button
+                    whileHover={{ y: -1 }}
+                    whileTap={TAP_SCALE}
+                    transition={SPRING_SNAPPY}
                     onClick={() => { setPreselectedRoom(null); setPreselectedCategory(null); setShowAddBookingModal(true); }}
-                    className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 shadow-xs shrink-0"
+                    className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
                   >
                     <UilPlus size="16" />
                     <span>Add Walk-In</span>
-                  </button>
+                  </motion.button>
                 </div>
               </div>
 
               {/* Row 1: Compact 4-Card KPI Strip */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <button
+                <motion.button
+                  whileHover={{ y: -2 }}
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
                   onClick={() => {
                     if (filterReceiptsOnly) {
                       setFilterReceiptsOnly(false);
@@ -1188,65 +1245,71 @@ export default function DininggasanDashboard() {
                     }
                     setCurrentPage(1);
                   }}
-                  className={`text-left rounded-2xl border p-4 transition-all ${
+                  className={`text-left rounded-2xl border p-4 transition-colors cursor-pointer ${
                     filterReceiptsOnly
-                      ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-500/20'
+                      ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-500/20 shadow-sm'
                       : receiptsReadyCount > 0
-                      ? 'bg-emerald-50/60 border-emerald-200 hover:border-emerald-300'
-                      : 'bg-white border-gray-200 hover:border-gray-300'
+                      ? 'bg-emerald-50/60 border-emerald-200 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-900/5'
+                      : 'bg-white border-gray-200 hover:border-gray-300 hover:shadow-md hover:shadow-black/5'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="text-xs font-semibold text-gray-600">Receipts to Verify</span>
                     <span className={`w-2 h-2 rounded-full ${receiptsReadyCount > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-gray-300'}`} />
                   </div>
-                  <p className={`text-2xl font-extrabold leading-none ${receiptsReadyCount > 0 ? 'text-emerald-700' : 'text-gray-900'}`}>
+                  <p className={`text-2xl font-extrabold leading-none tabular-price ${receiptsReadyCount > 0 ? 'text-emerald-700' : 'text-gray-900'}`}>
                     {receiptsReadyCount}
                   </p>
                   <p className="text-[11px] text-gray-500 mt-1.5">
                     {filterReceiptsOnly ? 'Showing receipts · click to reset' : receiptsReadyCount > 0 ? 'Click to review now' : 'All caught up'}
                   </p>
-                </button>
+                </motion.button>
 
-                <button
+                <motion.button
+                  whileHover={{ y: -2 }}
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
                   onClick={() => {
                     setFilterReceiptsOnly(false);
                     setFilterStatus(filterStatus === 'pending' ? 'all' : 'pending');
                     setCurrentPage(1);
                   }}
-                  className={`text-left rounded-2xl border p-4 transition-all ${
+                  className={`text-left rounded-2xl border p-4 transition-colors cursor-pointer ${
                     filterStatus === 'pending' && !filterReceiptsOnly
-                      ? 'bg-amber-50/70 border-amber-400 ring-2 ring-amber-400/20'
-                      : 'bg-white border-gray-200 hover:border-amber-300'
+                      ? 'bg-amber-50/70 border-amber-400 ring-2 ring-amber-400/20 shadow-sm'
+                      : 'bg-white border-gray-200 hover:border-amber-300 hover:shadow-md hover:shadow-black/5'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="text-xs font-semibold text-gray-600">Pending Review</span>
                     <span className="w-2 h-2 rounded-full bg-amber-400" />
                   </div>
-                  <p className="text-2xl font-extrabold text-amber-600 leading-none">{pendingRooms}</p>
+                  <p className="text-2xl font-extrabold text-amber-600 leading-none tabular-price">{pendingRooms}</p>
                   <p className="text-[11px] text-gray-500 mt-1.5">Awaiting confirmation</p>
-                </button>
+                </motion.button>
 
-                <button
+                <motion.button
+                  whileHover={{ y: -2 }}
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
                   onClick={() => {
                     setFilterReceiptsOnly(false);
                     setFilterStatus(filterStatus === 'confirmed' ? 'all' : 'confirmed');
                     setCurrentPage(1);
                   }}
-                  className={`text-left rounded-2xl border p-4 transition-all ${
+                  className={`text-left rounded-2xl border p-4 transition-colors cursor-pointer ${
                     filterStatus === 'confirmed'
-                      ? 'bg-slate-50 border-slate-400 ring-2 ring-slate-400/20'
-                      : 'bg-white border-gray-200 hover:border-slate-300'
+                      ? 'bg-slate-50 border-slate-400 ring-2 ring-slate-400/20 shadow-sm'
+                      : 'bg-white border-gray-200 hover:border-slate-300 hover:shadow-md hover:shadow-black/5'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="text-xs font-semibold text-gray-600">Active & Confirmed</span>
                     <span className="w-2 h-2 rounded-full bg-blue-500" />
                   </div>
-                  <p className="text-2xl font-extrabold text-slate-900 leading-none">{bookedRooms}</p>
+                  <p className="text-2xl font-extrabold text-slate-900 leading-none tabular-price">{bookedRooms}</p>
                   <p className="text-[11px] text-gray-500 mt-1.5">Confirmed & checked-in</p>
-                </button>
+                </motion.button>
 
                 <div className="bg-white rounded-2xl border border-gray-200 p-4">
                   <div className="flex items-center justify-between mb-1.5">
@@ -1315,7 +1378,12 @@ export default function DininggasanDashboard() {
                 </div>
 
                 <div className="w-full bg-gray-100 rounded-full h-1.5 mb-3 overflow-hidden">
-                  <div className="bg-emerald-500 h-1.5 rounded-full transition-all duration-300" style={{ width: `${occupancyPct}%` }} />
+                  <motion.div
+                    className="bg-emerald-500 h-1.5 rounded-full"
+                    initial={false}
+                    animate={{ width: `${occupancyPct}%` }}
+                    transition={{ duration: 0.45, ease: APPLE_EASE }}
+                  />
                 </div>
 
                 <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-2">
@@ -1324,13 +1392,16 @@ export default function DininggasanDashboard() {
                     const guestFirst = roomStatus.booking?.touristName?.split(' ')[0];
                     const tileStyle =
                       roomStatus.status === 'booked'
-                        ? 'bg-emerald-600 text-white hover:bg-emerald-700 border-emerald-600'
+                        ? 'bg-emerald-600 text-white hover:bg-emerald-700 border-emerald-600 shadow-xs'
                         : roomStatus.status === 'pending'
-                        ? 'bg-amber-500 text-white hover:bg-amber-600 border-amber-500'
-                        : 'bg-gray-50 text-gray-800 hover:bg-white hover:border-slate-700 border-gray-200';
+                        ? 'bg-amber-500 text-white hover:bg-amber-600 border-amber-500 shadow-xs'
+                        : 'bg-gray-50 text-gray-800 hover:bg-white hover:border-slate-700 hover:shadow-sm border-gray-200';
                     return (
-                      <button
+                      <motion.button
                         key={room.id}
+                        whileHover={{ y: -2, scale: 1.04 }}
+                        whileTap={TAP_TILE}
+                        transition={SPRING_SNAPPY}
                         onClick={() => {
                           if (roomStatus.booking) {
                             openBookingDetail(roomStatus.booking);
@@ -1340,7 +1411,7 @@ export default function DininggasanDashboard() {
                             setShowAddBookingModal(true);
                           }
                         }}
-                        className={`py-2 px-1.5 rounded-xl border font-bold text-xs transition-all cursor-pointer active:scale-95 flex flex-col items-center justify-center ${tileStyle}`}
+                        className={`py-2 px-1.5 rounded-xl border font-bold text-xs transition-colors cursor-pointer flex flex-col items-center justify-center ${tileStyle}`}
                         title={
                           roomStatus.booking
                             ? `Room ${room.number} · ${roomStatus.booking.touristName} (${roomStatus.status}) — Click to manage`
@@ -1351,7 +1422,7 @@ export default function DininggasanDashboard() {
                         <span className="text-[9px] font-semibold opacity-85 truncate max-w-full mt-0.5">
                           {guestFirst || 'Free'}
                         </span>
-                      </button>
+                      </motion.button>
                     );
                   })}
                 </div>
@@ -1381,14 +1452,21 @@ export default function DininggasanDashboard() {
                             setFilterBalanceOnly(false);
                             setCurrentPage(1);
                           }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+                          className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap apple-press cursor-pointer flex items-center gap-1.5 ${
                             active
-                              ? 'bg-slate-900 text-white shadow-xs'
+                              ? 'text-white'
                               : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
                           }`}
                         >
-                          <span>{tab.label}</span>
-                          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                          {active && (
+                            <motion.span
+                              layoutId="admin-status-tab"
+                              transition={SPRING_TAB}
+                              className="absolute inset-0 rounded-lg bg-slate-900 shadow-xs"
+                            />
+                          )}
+                          <span className="relative z-10">{tab.label}</span>
+                          <span className={`relative z-10 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                             active ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-500'
                           }`}>
                             {tab.count}
@@ -1426,17 +1504,27 @@ export default function DininggasanDashboard() {
                         { id: 'all', label: 'All' },
                         { id: 'room', label: 'Rooms' },
                         { id: 'event', label: 'Venue' },
-                      ] as const).map(cat => (
-                        <button
-                          key={cat.id}
-                          onClick={() => { setFilterCategory(cat.id); setCurrentPage(1); }}
-                          className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                            filterCategory === cat.id ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                          }`}
-                        >
-                          {cat.label}
-                        </button>
-                      ))}
+                      ] as const).map(cat => {
+                        const isCatActive = filterCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            onClick={() => { setFilterCategory(cat.id); setCurrentPage(1); }}
+                            className={`relative px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                              isCatActive ? 'text-gray-900' : 'text-gray-600 hover:text-gray-900'
+                            }`}
+                          >
+                            {isCatActive && (
+                              <motion.span
+                                layoutId="admin-category-segment"
+                                transition={SPRING_TAB}
+                                className="absolute inset-0 rounded-md bg-white shadow-xs"
+                              />
+                            )}
+                            <span className="relative z-10">{cat.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <select
@@ -1691,18 +1779,30 @@ export default function DininggasanDashboard() {
           ) : (
             renderSection()
           )}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
 
       {/* Action-First Booking Detail Modal */}
-      {selectedBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-[2px]" onClick={() => setSelectedBooking(null)}>
+      <AnimatePresence>
+        {selectedBooking && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-md"
+            onClick={() => setSelectedBooking(null)}
           >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              transition={MODAL_TRANSITION}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl shadow-2xl border border-gray-200/80 max-w-xl w-full max-h-[90vh] overflow-y-auto"
+            >
             {/* Context-Rich Sticky Header */}
             <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-start justify-between gap-3 z-10">
               <div className="min-w-0">
@@ -2661,13 +2761,27 @@ export default function DininggasanDashboard() {
                 <button
                   type="button"
                   onClick={() => setShowAdjustments(v => !v)}
-                  className="w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 flex items-center justify-between text-xs font-semibold text-gray-700 transition-colors"
+                  className="w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 flex items-center justify-between text-xs font-semibold text-gray-700 transition-colors cursor-pointer"
                 >
                   <span>Stay Adjustments, Extra Charges & Early Checkout</span>
-                  <span className="text-gray-400">{showAdjustments ? 'Hide ▲' : 'Show ▼'}</span>
+                  <motion.span
+                    animate={{ rotate: showAdjustments ? 180 : 0 }}
+                    transition={{ duration: 0.22, ease: APPLE_EASE }}
+                    className="text-gray-400 inline-block"
+                  >
+                    ▼
+                  </motion.span>
                 </button>
 
+                <AnimatePresence initial={false}>
                 {showAdjustments && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.26, ease: APPLE_EASE }}
+                    className="overflow-hidden"
+                  >
                   <div className="p-4 space-y-4 bg-white border-t border-gray-200">
                     {selectedBooking.status !== 'departed' && selectedBooking.status !== 'checked_out' && selectedBooking.serviceType === 'stay' && selectedBooking.bookingCategory !== 'event' && (
                       <div className="space-y-2.5 pb-4 border-b border-gray-100">
@@ -2734,7 +2848,9 @@ export default function DininggasanDashboard() {
                       </div>
                     )}
                   </div>
+                  </motion.div>
                 )}
+                </AnimatePresence>
               </div>
 
               {/* 5. AUDIT METADATA & SAFE FOOTER */}
@@ -2759,39 +2875,50 @@ export default function DininggasanDashboard() {
               </div>
             </div>
           </motion.div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* Full-Screen Receipt Zoom Lightbox */}
-      {zoomedReceiptUrl && (
-        <div
-          className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setZoomedReceiptUrl(null)}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl"
+      <AnimatePresence>
+        {zoomedReceiptUrl && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-[70] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4"
+            onClick={() => setZoomedReceiptUrl(null)}
           >
-            <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
-              <span className="text-xs font-bold text-gray-800">Payment Receipt — Full Resolution</span>
-              <button
-                type="button"
-                onClick={() => setZoomedReceiptUrl(null)}
-                className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
-              >
-                <UilTimes size="18" />
-              </button>
-            </div>
-            <div className="p-4 bg-gray-950 flex items-center justify-center max-h-[82vh] overflow-auto">
-              <img
-                src={zoomedReceiptUrl}
-                alt="Full receipt preview"
-                className="max-h-[76vh] w-auto object-contain rounded-lg"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.93, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={MODAL_TRANSITION}
+              onClick={e => e.stopPropagation()}
+              className="relative max-w-3xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl"
+            >
+              <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
+                <span className="text-xs font-bold text-gray-800">Payment Receipt — Full Resolution</span>
+                <button
+                  type="button"
+                  onClick={() => setZoomedReceiptUrl(null)}
+                  className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 apple-press cursor-pointer"
+                >
+                  <UilTimes size="18" />
+                </button>
+              </div>
+              <div className="p-4 bg-gray-950 flex items-center justify-center max-h-[82vh] overflow-auto">
+                <img
+                  src={zoomedReceiptUrl}
+                  alt="Full receipt preview"
+                  className="max-h-[76vh] w-auto object-contain rounded-lg"
+                />
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AddBookingModal
         isOpen={showAddBookingModal}

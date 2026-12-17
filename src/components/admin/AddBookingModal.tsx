@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
+import { MODAL_TRANSITION, SPRING_SNAPPY, TAP_SCALE } from '../../lib/motion';
 import {
   UilTimes, UilPlus, UilMinus, UilBedDouble, UilBuilding, UilCalendar, UilUsersAlt, UilCheckCircle, UilClock
 } from '@/icons';
@@ -415,8 +416,6 @@ export default function AddBookingModal({
     onClose();
   };
 
-  if (!isOpen) return null;
-
   const canSubmitRoom =
     !loading &&
     guestName.trim().length > 0 &&
@@ -444,18 +443,24 @@ export default function AddBookingModal({
   const paymentInvalid = activeTotal > 0 && (fixedAmountInvalid || percentInvalid);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-[2px]"
-      onClick={() => { if (!loading) handleClose(); }}
-    >
-      <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 12, scale: 0.98 }}
-        transition={{ duration: 0.16 }}
-        onClick={e => e.stopPropagation()}
-        className="bg-white rounded-2xl shadow-2xl border border-gray-200 max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden"
-      >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-md"
+          onClick={() => { if (!loading) handleClose(); }}
+        >
+          <motion.div
+            initial={{ opacity: 0, y: 16, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={MODAL_TRANSITION}
+            onClick={e => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl border border-gray-200/80 max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+          >
         {/* Sticky Header */}
         <div className="bg-white border-b border-gray-100 px-5 sm:px-6 py-4 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -484,16 +489,18 @@ export default function AddBookingModal({
         <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
           {/* Category Visual Selector */}
           <div className="grid grid-cols-2 gap-2.5">
-            <button
+            <motion.button
               type="button"
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
               onClick={() => setBookingCategory('room')}
-              className={`p-3.5 rounded-xl border-2 text-left transition-all flex items-center gap-3 ${
+              className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 ${
                 bookingCategory === 'room'
                   ? 'border-slate-900 bg-slate-50/80 shadow-xs'
                   : 'border-gray-200 bg-white hover:border-gray-300'
               }`}
             >
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                 bookingCategory === 'room' ? 'bg-slate-900 text-white' : 'bg-gray-100 text-gray-500'
               }`}>
                 <UilBedDouble size="18" />
@@ -502,18 +509,20 @@ export default function AddBookingModal({
                 <p className="text-sm font-bold text-gray-900 leading-tight">Room Stay</p>
                 <p className="text-[11px] text-gray-500 mt-0.5">₱{roomPrice.toLocaleString()} / night</p>
               </div>
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
               type="button"
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
               onClick={() => setBookingCategory('event')}
-              className={`p-3.5 rounded-xl border-2 text-left transition-all flex items-center gap-3 ${
+              className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center gap-3 ${
                 bookingCategory === 'event'
                   ? 'border-amber-600 bg-amber-50/60 shadow-xs'
                   : 'border-gray-200 bg-white hover:border-gray-300'
               }`}
             >
-              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                 bookingCategory === 'event' ? 'bg-amber-600 text-white' : 'bg-gray-100 text-gray-500'
               }`}>
                 <UilBuilding size="18" />
@@ -522,7 +531,7 @@ export default function AddBookingModal({
                 <p className="text-sm font-bold text-gray-900 leading-tight">Function Room</p>
                 <p className="text-[11px] text-gray-500 mt-0.5">From ₱2,000 / 3 hrs</p>
               </div>
-            </button>
+            </motion.button>
           </div>
 
           {/* Section 1: Guest / Host Information */}
@@ -1149,15 +1158,17 @@ export default function AddBookingModal({
               type="button"
               onClick={handleClose}
               disabled={loading}
-              className="px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 font-semibold text-sm transition-colors"
+              className="apple-press px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-gray-700 font-semibold text-sm cursor-pointer"
             >
               Cancel
             </button>
-            <button
+            <motion.button
               type="button"
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
               onClick={bookingCategory === 'room' ? handleCreateRoomBooking : handleCreateEventBooking}
               disabled={(bookingCategory === 'room' ? !canSubmitRoom : !canSubmitEvent) || paymentInvalid}
-              className="flex-1 sm:flex-none px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-all shadow-sm"
+              className="flex-1 sm:flex-none px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm cursor-pointer"
             >
               <UilPlus size="16" />
               {loading
@@ -1165,10 +1176,12 @@ export default function AddBookingModal({
                 : bookingCategory === 'room'
                 ? 'Create Room Walk-In'
                 : 'Create Event Walk-In'}
-            </button>
+            </motion.button>
           </div>
         </div>
-      </motion.div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

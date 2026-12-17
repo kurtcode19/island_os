@@ -1,22 +1,17 @@
-@import url('https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,700,900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,600&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap');
-@import url('https://fonts.cdnfonts.com/css/mosthat');
-@import url('https://fonts.cdnfonts.com/css/delmon-delicate');
-@import url('https://fonts.cdnfonts.com/css/sinethar');
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
 @import "leaflet.markercluster/dist/MarkerCluster.css";
 @import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 
 @theme {
-  --font-sans: "Satoshi", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Satoshi", sans-serif;
-  --font-montserrat: "Montserrat", "Satoshi", sans-serif;
-  --font-serif: "Cormorant Garamond", serif;
-  --font-script: "Sinethar", cursive;
-  --font-delmon: "Delmon Delicate", "Montserrat", "Satoshi", sans-serif;
-  --font-mosthat: "Mosthat", "Montserrat", "Satoshi", sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-montserrat: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-hero: "Cinzel", "Playfair Display", Georgia, serif;
+  --font-serif: "Playfair Display", Georgia, serif;
+  --font-script: "Playfair Display", Georgia, serif;
+  --font-delmon: "Cinzel", "Playfair Display", Georgia, serif;
+  --font-mosthat: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   
   --color-island-green: #1F3D36; /* Luxury Dark Green */
   --color-island-emerald: #10b981; /* Fresh Emerald */
@@ -77,8 +72,22 @@
   }
 
   .font-editorial {
-    font-family: "Cormorant Garamond", Georgia, serif;
+    font-family: "Playfair Display", Georgia, serif;
     font-feature-settings: "liga" 1, "kern" 1;
+  }
+
+  .hero-text-shadow {
+    text-shadow: 0 2px 24px rgba(0, 0, 0, 0.72), 0 1px 4px rgba(0, 0, 0, 0.6);
+  }
+
+  .hero-subtext-shadow {
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.78), 0 1px 3px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Apple-like tactile press & elevated surface feedback */
+  button:not(:disabled),
+  a[href] {
+    -webkit-tap-highlight-color: transparent;
   }
 
   .tabular-price {
@@ -87,6 +96,42 @@
   
   h1, h2, h3, h4 {
     @apply font-display tracking-tight font-bold text-island-volcanic;
+  }
+}
+
+@layer components {
+  .apple-press {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .apple-press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .apple-card {
+    transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .apple-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 22px 48px -20px rgba(28, 27, 25, 0.14), 0 4px 12px -4px rgba(28, 27, 25, 0.05);
+  }
+
+  .apple-glass {
+    background-color: rgba(250, 248, 244, 0.96);
+    -webkit-backdrop-filter: saturate(180%) blur(24px);
+    backdrop-filter: saturate(180%) blur(24px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 20px 50px -16px rgba(14, 13, 11, 0.32);
+  }
+
+  .apple-glass-admin {
+    background-color: rgba(255, 255, 255, 0.94);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
   }
 }
 

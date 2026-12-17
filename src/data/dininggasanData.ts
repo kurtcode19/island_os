@@ -18,7 +18,7 @@ export const dininggasanData: Omit<Business, 'id'> = {
   ownerUid: 'dininggasan-owner',
   businessType: 'accommodation',
   category: 'resort',
-  description: 'Your home away from home in Catarman, Camiguin. Cozy accommodation, function room for events, and pickleball court — all in one place.',
+  description: 'Stay, celebrate, and play in one place in Catarman, Camiguin.',
   address: 'Catarman, Camiguin',
   contact: '0917-000-0000',
   verified: true,
@@ -49,7 +49,7 @@ export const dininggasanData: Omit<Business, 'id'> = {
   functionRoom: {
     name: 'Dininggasan Function Room',
     capacity: 80,
-    description: 'A versatile function room perfect for meetings, celebrations, and gatherings. Morning session until 5:00 PM; night session until 12:00 AM. Rental fee includes tables & chairs.',
+    description: 'A cool, spacious riverside hall for weddings, reunions, and gatherings. Tables and chairs are included for both daytime and evening sessions.',
     images: [DININGGASAN_IMAGES.buildingExterior],
     amenities: ['Air Conditioning', 'Sound System Available', 'Tables & Chairs (included)', 'LED TV', 'Catering Ready'],
     timeSlots: [

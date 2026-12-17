@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useScroll, useTransform } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
+import { APPLE_EASE, SPRING_SNAPPY, TAP_SCALE, TAP_TILE, MODAL_TRANSITION, SHEET_TRANSITION } from '../lib/motion';
 import { useAuth } from '../context/AuthContext';
 import { db, handleFirestoreError, OperationType, Timestamp } from '../firebase';
 import { collection, addDoc, serverTimestamp, onSnapshot, query, orderBy, limit, where, doc } from 'firebase/firestore';
@@ -22,12 +23,12 @@ import {
 } from '../lib/roomAssignment';
 
 const amenities = [
-  { name: 'Complimentary Wi-Fi', detail: 'High-speed connectivity across rooms & common areas', icon: Wifi },
-  { name: 'Air Conditioning', detail: 'Individually controlled climate in every room', icon: Wind },
-  { name: 'Hot & Cold Shower', detail: 'Private en-suite bath with heated water', icon: Droplets },
-  { name: 'Private Parking', detail: 'Dedicated on-site parking within the complex', icon: Car },
-  { name: '24/7 CCTV Security', detail: 'Monitored grounds for complete peace of mind', icon: ShieldCheck },
-  { name: 'Event-Ready Grounds', detail: 'Versatile riverside venue for up to 80 guests', icon: Sparkles },
+  { name: 'Free Wi-Fi', detail: 'Stay connected across rooms and common areas.', icon: Wifi },
+  { name: 'Air Conditioning', detail: 'Cool comfort in every room.', icon: Wind },
+  { name: 'Hot & Cold Shower', detail: 'Private bath with warm water anytime.', icon: Droplets },
+  { name: 'On-Site Parking', detail: 'Free parking right inside the grounds.', icon: Car },
+  { name: '24/7 CCTV', detail: 'Monitored grounds day and night.', icon: ShieldCheck },
+  { name: 'Event Hall', detail: 'Spacious indoor venue ready for gatherings.', icon: Sparkles },
 ];
 
 const ROOM_PRICE = 3800;
@@ -53,6 +54,14 @@ export default function DininggasanHome() {
   ];
   const [index, setIndex] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const heroRef = useRef<HTMLElement>(null);
+  const { scrollYProgress: heroScroll } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
+  const heroMediaY = useTransform(heroScroll, [0, 1], ['0%', '14%']);
+  const heroContentY = useTransform(heroScroll, [0, 1], ['0%', '10%']);
+  const heroContentOpacity = useTransform(heroScroll, [0, 0.78], [1, 0.25]);
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
@@ -382,110 +391,145 @@ export default function DininggasanHome() {
     }
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (activeLightboxImage) setActiveLightboxImage(null);
+      else if (showPickleballModal) setShowPickleballModal(false);
+      else if (showRoomBooking && roomStatus !== 'loading') { setShowRoomBooking(false); setRoomStatus('idle'); }
+      else if (showFunctionRoomBooking && frStatus !== 'loading') { setShowFunctionRoomBooking(false); setFrStatus('idle'); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeLightboxImage, showPickleballModal, showRoomBooking, showFunctionRoomBooking, roomStatus, frStatus]);
+
   return (
     <div className="bg-[#FAF8F4] text-[#1C1B19]">
       {/* ── HERO: CINEMATIC SANCTUARY + ANCHORED LIVE BOOKING BAR ── */}
-      <section id="home" className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[#141311]">
-        <AnimatePresence initial={false}>
-          {index > 0 && (
-            <motion.div
-              key={index}
-              initial={{ clipPath: 'inset(0 100% 0 0)' }}
-              animate={{ clipPath: 'inset(0 0 0 0)' }}
-              exit={{ clipPath: 'inset(0 0 0 100%)' }}
-              transition={{ duration: 1.2, ease: [0.76, 0, 0.24, 1] }}
-              className="absolute inset-0 bg-cover bg-center scale-[1.02]"
-              style={{ backgroundImage: `url(${bgImages[index - 1]})` }}
-            />
-          )}
-        </AnimatePresence>
-        <video
-          ref={videoRef}
-          src="/dininggasanlogo.mp4"
-          autoPlay
-          muted
-          playsInline
-          preload="metadata"
-          onEnded={() => setIndex(1)}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${index > 0 ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
+      <section ref={heroRef} id="home" className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[#141311]">
+        <motion.div style={{ y: heroMediaY }} className="absolute inset-0 will-change-transform">
+          <AnimatePresence initial={false}>
+            {index > 0 && (
+              <motion.div
+                key={index}
+                initial={{ opacity: 0, scale: 1.06 }}
+                animate={{ opacity: 1, scale: 1.02 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 1.2, ease: APPLE_EASE }}
+                className="absolute inset-0 bg-cover bg-center"
+                style={{ backgroundImage: `url(${bgImages[index - 1]})` }}
+              />
+            )}
+          </AnimatePresence>
+          <video
+            ref={videoRef}
+            src="/dininggasanlogo.mp4"
+            autoPlay
+            muted
+            playsInline
+            preload="metadata"
+            onEnded={() => setIndex(1)}
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${index > 0 ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
+          />
+        </motion.div>
+        {/* Multi-layered atmospheric scrim for crisp white-text contrast over both bright video & daylight photos */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#0E0D0B]/82 via-[#141311]/64 to-[#141311]/95" />
+        <div
+          className={`absolute inset-0 bg-[#0E0D0B]/28 transition-opacity duration-1000 pointer-events-none ${
+            index === 0 ? 'opacity-100' : 'opacity-0'
+          }`}
         />
-        {/* Layered atmospheric gradient scrim instead of flat muddy overlay */}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/30 to-[#141311]/92" />
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'radial-gradient(ellipse 74% 58% at 50% 48%, rgba(14, 13, 11, 0.58) 0%, rgba(14, 13, 11, 0.22) 60%, transparent 100%)',
+          }}
+        />
 
         {/* Top spacer for fixed nav */}
         <div className="h-24 shrink-0" />
 
         {/* Center Editorial Title & Primary/Secondary CTA */}
-        <div className="relative z-10 max-w-5xl mx-auto px-6 text-center py-8 sm:py-12">
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
+        <motion.div
+          style={{ y: heroContentY, opacity: heroContentOpacity }}
+          className="relative z-10 max-w-5xl mx-auto px-6 text-center py-8 sm:py-12 will-change-transform"
+        >
+          <motion.button
+            type="button"
+            whileTap={TAP_SCALE}
+            onClick={() => document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' })}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="inline-flex items-center gap-3 mb-6 sm:mb-8"
+            transition={{ duration: 0.65, ease: APPLE_EASE }}
+            className="inline-flex items-center gap-1.5 mb-5 font-sans text-xs font-semibold text-[#F5E6CC] hover:text-white uppercase tracking-[0.3em] hero-subtext-shadow transition-colors cursor-pointer"
           >
-            <span className="h-px w-8 bg-[#C7B293]/70 hidden sm:inline-block" />
-            <span className="font-montserrat text-[10px] sm:text-[11px] font-medium text-[#E4D5BE] uppercase tracking-[0.28em]">
-              Catarman, Camiguin · 9°08&apos;N 124°43&apos;E
-            </span>
-            <span className="h-px w-8 bg-[#C7B293]/70 hidden sm:inline-block" />
-          </motion.div>
+            <UilMapMarker size="14" className="text-[#E8D5B7] -mt-0.5 shrink-0" />
+            <span>Catarman, Camiguin</span>
+          </motion.button>
 
           <motion.h1
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.08 }}
-            className="text-center font-delmon text-5xl sm:text-7xl md:text-8xl lg:text-[7.25rem] font-light text-[#FAF8F4] tracking-[-0.02em] leading-[0.88] uppercase"
+            transition={{ duration: 0.75, delay: 0.06, ease: APPLE_EASE }}
+            className="text-center font-hero text-4xl sm:text-6xl md:text-7xl lg:text-[5.5rem] font-semibold text-white tracking-[0.06em] sm:tracking-[0.08em] leading-[1.04] uppercase hero-text-shadow"
           >
             Dininggasan
-            <span className="block font-editorial italic font-normal normal-case text-2xl sm:text-3xl md:text-4xl text-[#E4D5BE] tracking-[0.04em] mt-3">
-              Riverside Inn &amp; Sanctuary
+            <span className="block font-editorial italic font-medium normal-case text-2xl sm:text-3xl md:text-[2.35rem] text-[#F5E6CC] tracking-[0.02em] mt-3.5 hero-subtext-shadow">
+              Riverside Inn
             </span>
           </motion.h1>
 
           <motion.p
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.16 }}
-            className="text-sm sm:text-base md:text-lg text-white/75 font-normal leading-relaxed mt-6 mb-9 max-w-xl mx-auto"
+            transition={{ duration: 0.72, delay: 0.14, ease: APPLE_EASE }}
+            className="text-base sm:text-lg md:text-xl text-white/95 font-medium leading-relaxed mt-6 mb-9 max-w-lg mx-auto hero-subtext-shadow"
           >
-            Twelve serene riverside rooms, an eighty-guest event hall, and complimentary pickleball — unhurried island hospitality in the heart of Catarman.
+            Stay, celebrate, and play in one place.
           </motion.p>
 
           {/* Clear Dual-Path Luxury CTA Hierarchy (Primary vs Secondary) */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.24 }}
+            transition={{ duration: 0.72, delay: 0.2, ease: APPLE_EASE }}
             className="flex flex-col sm:flex-row items-center justify-center gap-4"
           >
-            <button
+            <motion.button
               type="button"
+              whileHover={{ y: -2, scale: 1.015 }}
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
               onClick={openRoomModal}
-              className="group w-full sm:w-auto px-8 py-4 rounded-full bg-[#FAF8F4] hover:bg-white text-[#1C1B19] font-montserrat text-[11px] font-semibold uppercase tracking-[0.2em] shadow-2xl shadow-black/30 hover:-translate-y-0.5 active:translate-y-0 transition-all flex items-center justify-center gap-3 cursor-pointer"
+              className="group w-full sm:w-auto px-8 py-4 rounded-full bg-[#FAF8F4] hover:bg-white text-[#1C1B19] font-sans text-xs font-bold uppercase tracking-[0.18em] shadow-2xl shadow-black/40 transition-colors flex items-center justify-center gap-3 cursor-pointer"
             >
-              <span>Reserve Your Stay</span>
-              <UilArrowRight size="15" className="group-hover:translate-x-1 transition-transform" />
-            </button>
+              <span>Book a Room</span>
+              <UilArrowRight size="15" className="group-hover:translate-x-1 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" />
+            </motion.button>
 
-            <button
+            <motion.button
               type="button"
+              whileHover={{ y: -2, scale: 1.015 }}
+              whileTap={TAP_SCALE}
+              transition={SPRING_SNAPPY}
               onClick={() => openFunctionRoomModal()}
-              className="group w-full sm:w-auto px-7 py-4 rounded-full bg-white/8 hover:bg-white/15 backdrop-blur-md border border-white/25 hover:border-white/50 text-[#FAF8F4] font-montserrat text-[11px] font-medium uppercase tracking-[0.18em] transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+              className="group w-full sm:w-auto px-7 py-4 rounded-full bg-[#141311]/70 hover:bg-[#141311]/90 backdrop-blur-md border border-white/45 hover:border-white/80 text-white font-sans text-xs font-semibold uppercase tracking-[0.16em] shadow-xl shadow-black/30 transition-colors flex items-center justify-center gap-2.5 cursor-pointer"
             >
-              <span>Inquire for Events</span>
-              <UilArrowRight size="14" className="text-[#E4D5BE] group-hover:translate-x-1 transition-transform" />
-            </button>
+              <span>Book an Event</span>
+              <UilArrowRight size="14" className="text-[#F5E6CC] group-hover:translate-x-1 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" />
+            </motion.button>
           </motion.div>
-        </div>
+        </motion.div>
 
         {/* Anchored Bottom Luxury Quick-Booking Bar (Live Availability + 1-Click Prefill) */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.75, delay: 0.34 }}
+          transition={{ duration: 0.78, delay: 0.28, ease: APPLE_EASE }}
           className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 pb-8 sm:pb-10"
         >
-          <div className="bg-[#FAF8F4]/95 backdrop-blur-2xl rounded-2xl sm:rounded-full border border-white/40 shadow-2xl shadow-black/40 p-3 sm:pl-6 sm:pr-2.5 sm:py-2.5">
+          <div className="bg-[#FAF8F4] rounded-2xl sm:rounded-full border border-[#E6DFD3]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_24px_54px_-16px_rgba(14,13,11,0.48)] p-3 sm:pl-6 sm:pr-2.5 sm:py-2.5">
             <div className="grid grid-cols-2 sm:grid-cols-12 gap-3 sm:gap-2 items-center">
               <div className="sm:col-span-3 px-2 sm:border-r border-[#E6DFD3]">
                 <label className="block font-montserrat text-[9px] font-semibold uppercase tracking-[0.18em] text-[#8B7355] mb-0.5">
@@ -547,14 +591,16 @@ export default function DininggasanHome() {
               </div>
 
               <div className="col-span-2 sm:col-span-3">
-                <button
+                <motion.button
                   type="button"
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
                   onClick={openRoomModal}
                   className="w-full py-3.5 px-5 rounded-xl sm:rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span className="tabular-price">Book · ₱{roomTotal.toLocaleString()}</span>
                   <UilArrowRight size="13" />
-                </button>
+                </motion.button>
               </div>
             </div>
           </div>
@@ -591,10 +637,10 @@ export default function DininggasanHome() {
             className="lg:col-span-6"
           >
             <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
-              A Sense of Place
+              Welcome to Dininggasan
             </span>
             <h2 className="font-editorial text-4xl sm:text-5xl md:text-6xl font-normal text-[#1C1B19] tracking-[-0.01em] leading-[1.05] mt-3">
-              Unhurried riverside living in Catarman.
+              Your home by the river in Catarman.
             </h2>
           </motion.div>
 
@@ -606,7 +652,7 @@ export default function DininggasanHome() {
             className="lg:col-span-6 space-y-6"
           >
             <p className="text-[#5C574F] text-base sm:text-lg leading-relaxed">
-              Nestled within the Dininggasan Tourism Complex, our inn brings together spacious group accommodations, an air-conditioned riverside function hall, and an open-air pickleball court — designed for effortless stays and memorable island gatherings.
+              Whether you&apos;re here with family, celebrating a special day, or escaping for the weekend, everything you need is right here by the river.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-[#E6DFD3]">
               {[
@@ -632,10 +678,11 @@ export default function DininggasanHome() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Primary Pillar: Accommodations */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 18 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="relative bg-white rounded-2xl border border-[#8B7355]/35 p-8 shadow-[0_16px_44px_-16px_rgba(28,27,25,0.08)] flex flex-col justify-between overflow-hidden"
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.55, ease: APPLE_EASE }}
+            className="apple-card relative bg-white rounded-2xl border border-[#8B7355]/35 p-8 shadow-[0_16px_44px_-16px_rgba(28,27,25,0.08)] flex flex-col justify-between overflow-hidden"
           >
             <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#8B7355] via-[#B49A74] to-[#8B7355]" />
             <div>
@@ -651,26 +698,26 @@ export default function DininggasanHome() {
                 Private Rooms
               </h3>
               <p className="text-[#5C574F] text-sm leading-relaxed mb-8">
-                {DININGGASAN_ROOM_COUNT} spacious, air-conditioned rooms accommodating up to {MAX_ADULTS} guests each — ideal for families, barkadas, and island retreats.
+                Plenty of space for families and barkadas to rest together, all under one simple nightly rate.
               </p>
             </div>
             <button
               type="button"
               onClick={openRoomModal}
-              className="w-full py-3.5 px-5 rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="apple-press w-full py-3.5 px-5 rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Reserve a Room</span>
+              <span>Book a Room</span>
               <UilArrowRight size="14" />
             </button>
           </motion.div>
 
           {/* Secondary Pillar: Function Room */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 18 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.08 }}
-            className="bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/40 p-8 transition-all flex flex-col justify-between"
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.55, delay: 0.08, ease: APPLE_EASE }}
+            className="apple-card bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/40 p-8 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
@@ -682,29 +729,29 @@ export default function DininggasanHome() {
                 </span>
               </div>
               <h3 className="font-editorial text-3xl font-medium text-[#1C1B19] mb-3">
-                Function Room
+                Function Hall
               </h3>
               <p className="text-[#5C574F] text-sm leading-relaxed mb-8">
-                Host up to {FR_MAX_CAPACITY} guests in our air-conditioned hall. Morning and evening sessions include tables &amp; chairs, with optional sound system.
+                A cool, comfortable hall for weddings, reunions, and gatherings, with tables and chairs ready for you.
               </p>
             </div>
             <button
               type="button"
               onClick={() => openFunctionRoomModal()}
-              className="w-full py-3.5 px-5 rounded-full bg-[#F3EFE8] hover:bg-[#1C1B19] text-[#1C1B19] hover:text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="apple-press w-full py-3.5 px-5 rounded-full bg-[#F3EFE8] hover:bg-[#1C1B19] text-[#1C1B19] hover:text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Reserve Venue</span>
+              <span>Book the Hall</span>
               <UilArrowRight size="14" />
             </button>
           </motion.div>
 
           {/* Tertiary Pillar: Pickleball */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 18 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.16 }}
-            className="bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/40 p-8 transition-all flex flex-col justify-between"
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.55, delay: 0.16, ease: APPLE_EASE }}
+            className="apple-card bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/40 p-8 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
@@ -719,15 +766,15 @@ export default function DininggasanHome() {
                 Pickleball Court
               </h3>
               <p className="text-[#5C574F] text-sm leading-relaxed mb-8">
-                Open daily from 6:00 AM to 9:00 PM with paddles &amp; balls at the front desk. Complimentary for room guests; ₱150/hr for day visitors.
+                Play a morning match or an evening game by the river. Paddles and balls are waiting at the front desk.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowPickleballModal(true)}
-              className="w-full py-3.5 px-5 rounded-full border border-[#E6DFD3] hover:border-[#8B7355] text-[#1C1B19] hover:text-[#8B7355] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="apple-press w-full py-3.5 px-5 rounded-full border border-[#E6DFD3] hover:border-[#8B7355] text-[#1C1B19] hover:text-[#8B7355] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Hours &amp; Court Rates</span>
+              <span>Court Hours &amp; Rates</span>
               <UilArrowRight size="14" />
             </button>
           </motion.div>
@@ -745,14 +792,14 @@ export default function DininggasanHome() {
           >
             <div>
               <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
-                Accommodations
+                Stay
               </span>
               <h2 className="font-editorial text-4xl sm:text-5xl md:text-6xl font-normal text-[#1C1B19] tracking-[-0.01em] mt-2">
-                The Dininggasan Room
+                Room for Everyone
               </h2>
             </div>
             <p className="text-[#5C574F] text-sm sm:text-base max-w-md leading-relaxed">
-              Thoughtfully sized for both intimate getaways and full family stays, with transparent per-room nightly pricing and zero hidden guest surcharges up to {MAX_ADULTS} pax.
+              Made for families and friends traveling together. Pick your dates below and book straight with us, with no extra per-person fees.
             </p>
           </motion.div>
 
@@ -773,9 +820,9 @@ export default function DininggasanHome() {
                 alt="Dininggasan Room Interior"
                 className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
               <div className="absolute top-5 left-5 flex items-center gap-2">
-                <span className="px-3.5 py-1.5 rounded-full bg-[#1C1B19]/75 backdrop-blur-md text-[#FAF8F4] font-montserrat text-[10px] font-semibold uppercase tracking-[0.18em]">
+                <span className="px-3.5 py-1.5 rounded-full bg-[#1C1B19]/85 backdrop-blur-md text-white font-sans text-[11px] font-semibold uppercase tracking-[0.16em]">
                   {DININGGASAN_ROOM_COUNT} Units Available
                 </span>
               </div>
@@ -801,7 +848,7 @@ export default function DininggasanHome() {
             <div className="lg:col-span-5 p-8 sm:p-10 flex flex-col justify-between">
               <div>
                 <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.22em] text-[#8B7355]">
-                  Direct Rate · Best Value
+                  Flat Room Rate · Up to {MAX_ADULTS} Guests
                 </span>
                 <div className="flex items-baseline gap-2 mt-3 pb-6 border-b border-[#E6DFD3]">
                   <span className="font-editorial text-5xl font-medium text-[#1C1B19] tabular-price">
@@ -820,13 +867,13 @@ export default function DininggasanHome() {
                     <span className="font-semibold text-[#1C1B19]">2:00 PM / 12:00 PM</span>
                   </li>
                   <li className="flex items-center justify-between">
-                    <span>Reservation Flexibility</span>
+                    <span>Payment Option</span>
                     <span className="font-semibold text-[#8B7355]">
                       {roomDpInfo.allowed ? roomDpInfo.label : 'Full Payment'}
                     </span>
                   </li>
                   <li className="flex items-center justify-between">
-                    <span>Complimentary Perk</span>
+                    <span>Included Perk</span>
                     <span className="font-semibold text-emerald-800">Free Pickleball Court</span>
                   </li>
                 </ul>
@@ -838,11 +885,11 @@ export default function DininggasanHome() {
                   onClick={openRoomModal}
                   className="w-full py-4 px-6 rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.2em] transition-colors flex items-center justify-center gap-2.5 shadow-lg shadow-black/10 cursor-pointer"
                 >
-                  <span>Reserve This Room</span>
+                  <span>Book This Room</span>
                   <UilArrowRight size="15" />
                 </button>
                 <p className="text-[11px] text-center text-[#8A8378]">
-                  Instant room number assignment · Direct Landbank transfer
+                  Instant room assignment · Direct Landbank transfer
                 </p>
               </div>
             </div>
@@ -923,19 +970,22 @@ export default function DininggasanHome() {
                 const num = String(i + 1).padStart(2, '0');
                 const s = getRoomTile(num, checkIn, checkOut);
                 return (
-                  <button
+                  <motion.button
                     key={num}
                     type="button"
+                    whileHover={s.status === 'available' ? { y: -2, scale: 1.04 } : undefined}
+                    whileTap={s.status === 'available' ? TAP_TILE : undefined}
+                    transition={SPRING_SNAPPY}
                     onClick={() => {
                       if (s.status === 'available') openRoomModal();
                     }}
-                    className={`border rounded-xl py-3 text-center transition-all ${s.color} ${
-                      s.status === 'available' ? 'cursor-pointer' : 'cursor-default opacity-85'
+                    className={`border rounded-xl py-3 text-center transition-colors ${s.color} ${
+                      s.status === 'available' ? 'cursor-pointer hover:shadow-md hover:shadow-[#8B7355]/10' : 'cursor-default opacity-85'
                     }`}
                   >
                     <div className="font-mono text-xs font-bold">{num}</div>
                     <div className="text-[10px] font-medium mt-0.5">{s.label}</div>
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>
@@ -952,7 +1002,7 @@ export default function DininggasanHome() {
                   <span className="w-2.5 h-2.5 rounded-sm bg-rose-100 border border-rose-300 inline-block" /> Reserved
                 </span>
               </div>
-              <span className="text-[#8A8378]">Click any available room tile to proceed to reservation</span>
+              <span className="text-[#8A8378]">Select any available room to book</span>
             </div>
           </motion.div>
         </div>
@@ -968,13 +1018,13 @@ export default function DininggasanHome() {
             className="lg:col-span-6"
           >
             <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
-              Events &amp; Gatherings
+              Events
             </span>
             <h2 className="font-editorial text-4xl sm:text-5xl md:text-6xl font-normal text-[#1C1B19] tracking-[-0.01em] leading-[1.05] mt-2 mb-4">
-              The Riverside Function Room
+              The Function Hall
             </h2>
             <p className="text-[#5C574F] text-base leading-relaxed mb-6">
-              An air-conditioned, catering-ready sanctuary for intimate weddings, corporate seminars, and family celebrations of up to {FR_MAX_CAPACITY} guests. Tables and chairs are thoughtfully included in every session.
+              Bring everyone together in a cool, spacious hall right by the river. Bring your own caterer, and we&apos;ll have the tables and chairs ready.
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <button
@@ -982,7 +1032,7 @@ export default function DininggasanHome() {
                 onClick={() => openFunctionRoomModal()}
                 className="px-6 py-3 rounded-full bg-[#1C1B19] hover:bg-[#8B7355] text-[#FAF8F4] font-montserrat text-[11px] font-semibold uppercase tracking-[0.18em] transition-colors flex items-center gap-2 cursor-pointer"
               >
-                <span>Reserve Venue</span>
+                <span>Book the Hall</span>
                 <UilArrowRight size="14" />
               </button>
               <button
@@ -1012,12 +1062,12 @@ export default function DininggasanHome() {
                 alt="Dininggasan Function Room Exterior"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
               <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between text-white">
-                <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em]">
+                <span className="font-sans text-[11px] font-semibold uppercase tracking-[0.18em] hero-subtext-shadow">
                   Up to {FR_MAX_CAPACITY} Guests · Air-Conditioned
                 </span>
-                <span className="text-[11px] bg-black/50 backdrop-blur-md px-3 py-1 rounded-full">
+                <span className="text-xs font-medium bg-black/65 backdrop-blur-md px-3 py-1 rounded-full">
                   Tables &amp; Chairs Included
                 </span>
               </div>
@@ -1029,10 +1079,11 @@ export default function DininggasanHome() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           {/* Morning Session */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 18 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            className="bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/50 p-8 transition-all flex flex-col justify-between"
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.55, ease: APPLE_EASE }}
+            className="apple-card bg-white rounded-2xl border border-[#E6DFD3] hover:border-[#8B7355]/50 p-8 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between gap-4 pb-5 mb-5 border-b border-[#E6DFD3]">
@@ -1048,7 +1099,7 @@ export default function DininggasanHome() {
                 </div>
               </div>
               <p className="text-sm text-[#5C574F] leading-relaxed mb-5">
-                Suited for executive meetings, workshops, seminars, and sunlit family reunions.
+                Great for daytime reunions, meetings, and workshops.
               </p>
               <ul className="space-y-2 text-xs text-[#5C574F] mb-8">
                 <li className="flex justify-between py-1 border-b border-[#F3EFE8]">
@@ -1073,11 +1124,11 @@ export default function DininggasanHome() {
 
           {/* Evening Session */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: 18 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ delay: 0.08 }}
-            className="bg-[#1C1B19] text-[#FAF8F4] rounded-2xl border border-[#2F2D29] p-8 transition-all flex flex-col justify-between"
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.55, delay: 0.08, ease: APPLE_EASE }}
+            className="apple-card bg-[#1C1B19] text-[#FAF8F4] rounded-2xl border border-[#2F2D29] p-8 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between gap-4 pb-5 mb-5 border-b border-white/12">
@@ -1093,7 +1144,7 @@ export default function DininggasanHome() {
                 </div>
               </div>
               <p className="text-sm text-white/70 leading-relaxed mb-5">
-                Designed for dinner receptions, milestone birthdays, and evening celebrations.
+                Perfect for dinner receptions, birthdays, and evening parties.
               </p>
               <ul className="space-y-2 text-xs text-white/75 mb-8">
                 <li className="flex justify-between py-1 border-b border-white/10">
@@ -1121,7 +1172,7 @@ export default function DininggasanHome() {
         <div className="bg-[#F3EFE8] rounded-2xl border border-[#E6DFD3] px-6 py-5 flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 text-center sm:text-left">
             <span className="font-montserrat text-[10px] font-semibold uppercase tracking-[0.22em] text-[#8B7355]">
-              Bespoke Add-ons
+              Optional Add-ons
             </span>
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-6 gap-y-1 text-xs text-[#1C1B19]">
               <span>
@@ -1154,10 +1205,10 @@ export default function DininggasanHome() {
             className="text-center max-w-2xl mx-auto mb-16"
           >
             <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
-              Amenities &amp; Recreation
+              Amenities
             </span>
             <h2 className="font-editorial text-4xl sm:text-5xl font-normal text-[#1C1B19] mt-2">
-              Thoughtful Comforts, Included
+              Comforts Included
             </h2>
           </motion.div>
 
@@ -1169,9 +1220,9 @@ export default function DininggasanHome() {
                   key={amenity.name}
                   initial={{ opacity: 0, y: 14 }}
                   whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: i * 0.04 }}
-                  className="bg-[#FAF8F4] rounded-2xl border border-[#E6DFD3] p-6 flex items-start gap-4"
+                  viewport={{ once: true, amount: 0.2 }}
+                  transition={{ duration: 0.45, delay: i * 0.04, ease: APPLE_EASE }}
+                  className="apple-card bg-[#FAF8F4] rounded-2xl border border-[#E6DFD3] p-6 flex items-start gap-4"
                 >
                   <div className="w-10 h-10 rounded-xl bg-[#F3EFE8] border border-[#E6DFD3] flex items-center justify-center text-[#8B7355] shrink-0">
                     <Icon className="w-4 h-4" />
@@ -1206,7 +1257,7 @@ export default function DininggasanHome() {
                   </span>
                 </div>
                 <p className="text-sm text-[#5C574F] max-w-xl">
-                  Open daily 6:00 AM – 9:00 PM with paddles &amp; balls available at the front desk. Day visitors &amp; non-guests welcome at ₱150/hour.
+                  Open daily from 6 AM to 9 PM. Borrow paddles and balls at the front desk. Free for guests, ₱150/hr for walk-ins.
                 </p>
               </div>
             </div>
@@ -1234,11 +1285,11 @@ export default function DininggasanHome() {
               Gallery
             </span>
             <h2 className="font-editorial text-4xl sm:text-5xl font-normal text-[#1C1B19] mt-2">
-              Glimpses of Dininggasan
+              Around Dininggasan
             </h2>
           </div>
           <p className="text-xs text-[#8A8378] uppercase tracking-[0.16em] font-montserrat">
-            Select any photograph to view full screen
+            Tap a photo to view full size
           </p>
         </motion.div>
 
@@ -1256,8 +1307,8 @@ export default function DininggasanHome() {
               alt="Dininggasan Tourism Complex Aerial View"
               className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent opacity-80 group-hover:opacity-100 transition-opacity" />
-            <span className="absolute bottom-5 left-5 font-montserrat text-[10px] font-semibold uppercase tracking-[0.2em] text-white">
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent opacity-90 group-hover:opacity-100 transition-opacity" />
+            <span className="absolute bottom-5 left-5 font-sans text-[11px] font-semibold uppercase tracking-[0.18em] text-white hero-subtext-shadow">
               The Riverside Complex
             </span>
           </motion.div>
@@ -1283,8 +1334,8 @@ export default function DininggasanHome() {
                   alt={photo.label}
                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
-                <span className="absolute bottom-3.5 left-4 font-montserrat text-[10px] font-semibold uppercase tracking-[0.18em] text-white">
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+                <span className="absolute bottom-3.5 left-4 font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-white hero-subtext-shadow">
                   {photo.label}
                 </span>
               </motion.div>
@@ -1306,10 +1357,10 @@ export default function DininggasanHome() {
             >
               <div>
                 <span className="font-montserrat text-[10px] font-semibold text-[#8B7355] uppercase tracking-[0.25em]">
-                  Location &amp; Direct Booking
+                  Location &amp; Payment
                 </span>
                 <h2 className="font-editorial text-4xl sm:text-5xl font-normal text-[#1C1B19] mt-2 mb-3">
-                  Visit Dininggasan
+                  Find Us in Catarman
                 </h2>
                 <p className="text-sm text-[#5C574F] leading-relaxed mb-6">
                   Dininggasan Tourism Complex, Catarman, Camiguin, Philippines 9104
@@ -1405,13 +1456,13 @@ export default function DininggasanHome() {
       <footer className="bg-[#141311] text-[#FAF8F4] pt-24 pb-12">
         <div className="max-w-4xl mx-auto px-6 text-center">
           <span className="font-montserrat text-[10px] font-semibold text-[#C7B293] uppercase tracking-[0.28em]">
-            Direct Reservations
+            Book Direct
           </span>
           <h2 className="font-editorial text-4xl sm:text-6xl font-normal text-[#FAF8F4] tracking-[-0.01em] mt-4 mb-5">
-            Begin Your Camiguin Retreat
+            See You in Camiguin
           </h2>
-          <p className="text-white/65 text-sm sm:text-base max-w-md mx-auto mb-10 leading-relaxed">
-            Reserve your private riverside room or inquire about hosting your next gathering with instant confirmation.
+          <p className="text-white/80 text-sm sm:text-base max-w-md mx-auto mb-10 leading-relaxed">
+            Book your room or event date directly with us for instant confirmation.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5">
@@ -1420,7 +1471,7 @@ export default function DininggasanHome() {
               onClick={openRoomModal}
               className="w-full sm:w-auto px-9 py-4 rounded-full bg-[#FAF8F4] hover:bg-white text-[#1C1B19] font-montserrat text-[11px] font-semibold uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-2.5 cursor-pointer"
             >
-              <span>Reserve a Room</span>
+              <span>Book a Room</span>
               <UilArrowRight size="15" />
             </button>
             <button
@@ -1428,16 +1479,16 @@ export default function DininggasanHome() {
               onClick={() => openFunctionRoomModal()}
               className="w-full sm:w-auto px-8 py-4 rounded-full border border-white/25 hover:border-white/60 text-[#FAF8F4] font-montserrat text-[11px] font-medium uppercase tracking-[0.18em] transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Reserve Function Room</span>
+              <span>Book Function Hall</span>
               <UilArrowRight size="14" className="text-[#C7B293]" />
             </button>
           </div>
         </div>
 
-        <div className="max-w-6xl mx-auto px-6 mt-20 pt-8 border-t border-white/10 flex flex-col sm:flex-row justify-between items-center gap-4 text-xs text-white/50">
+        <div className="max-w-6xl mx-auto px-6 mt-20 pt-8 border-t border-white/15 flex flex-col sm:flex-row justify-between items-center gap-4 text-xs text-white/70">
           <div className="flex items-center gap-3">
-            <span className="font-editorial text-lg text-[#FAF8F4] tracking-wide">Dininggasan</span>
-            <span className="text-white/25">·</span>
+            <span className="font-hero text-base font-semibold uppercase text-white tracking-[0.08em]">Dininggasan</span>
+            <span className="text-white/35">·</span>
             <span>Catarman, Camiguin, Philippines</span>
           </div>
           <div className="flex items-center gap-6 font-montserrat text-[10px] uppercase tracking-[0.16em]">
@@ -1457,8 +1508,8 @@ export default function DininggasanHome() {
       {/* Room Booking Modal */}
       <AnimatePresence>
         {showRoomBooking && (
-          <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+          <motion.div initial={{ y: '100%', opacity: 0.85 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '100%', opacity: 0.9 }}
+            transition={SHEET_TRANSITION}
             className="fixed inset-0 bg-[#FAF8F4] z-[60] flex flex-col overflow-y-auto no-scrollbar">
             <div className="sticky top-0 bg-[#FAF8F4]/95 backdrop-blur-2xl z-10 px-5 md:px-6 pt-5 md:pt-6 pb-4 border-b border-[#E6DFD3]">
               <div className="flex items-center gap-4 max-w-lg mx-auto w-full">
@@ -1684,8 +1735,8 @@ export default function DininggasanHome() {
       {/* Function Room Reservation Modal */}
       <AnimatePresence>
         {showFunctionRoomBooking && (
-          <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+          <motion.div initial={{ y: '100%', opacity: 0.85 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '100%', opacity: 0.9 }}
+            transition={SHEET_TRANSITION}
             className="fixed inset-0 bg-[#FAF8F4] z-[60] flex flex-col overflow-y-auto no-scrollbar">
             <div className="sticky top-0 bg-[#FAF8F4]/95 backdrop-blur-2xl z-10 px-5 md:px-6 pt-5 md:pt-6 pb-4 border-b border-[#E6DFD3]">
               <div className="flex items-center gap-4 max-w-lg mx-auto w-full">
@@ -2057,9 +2108,22 @@ export default function DininggasanHome() {
       {/* Pickleball Court Modal */}
       <AnimatePresence>
         {showPickleballModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-[#FAF8F4] rounded-3xl max-w-md w-full p-7 shadow-2xl relative border border-[#E6DFD3]">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setShowPickleballModal(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-md"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              transition={MODAL_TRANSITION}
+              onClick={e => e.stopPropagation()}
+              className="bg-[#FAF8F4] rounded-3xl max-w-md w-full p-7 shadow-2xl relative border border-[#E6DFD3]"
+            >
               <button onClick={() => setShowPickleballModal(false)}
                 className="absolute top-5 right-5 p-2 text-[#8A8378] hover:text-[#1C1B19] rounded-full hover:bg-[#F3EFE8] transition-colors cursor-pointer">
                 <UilTimes size="20" />
@@ -2098,7 +2162,7 @@ export default function DininggasanHome() {
                 </button>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
@@ -2106,18 +2170,32 @@ export default function DininggasanHome() {
       {/* Lightbox Modal */}
       <AnimatePresence>
         {activeLightboxImage && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
-            onClick={() => setActiveLightboxImage(null)}>
-            <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
-              className="relative max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl bg-black"
-              onClick={e => e.stopPropagation()}>
-              <button onClick={() => setActiveLightboxImage(null)}
-                className="absolute top-4 right-4 z-10 p-2 bg-black/60 hover:bg-black/90 text-white rounded-full transition-colors">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-xl"
+            onClick={() => setActiveLightboxImage(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.93, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={MODAL_TRANSITION}
+              className="relative max-w-4xl max-h-[90vh] overflow-hidden rounded-2xl bg-black shadow-2xl"
+              onClick={e => e.stopPropagation()}
+            >
+              <motion.button
+                whileTap={TAP_TILE}
+                onClick={() => setActiveLightboxImage(null)}
+                className="absolute top-4 right-4 z-10 p-2 bg-black/60 hover:bg-black/90 text-white rounded-full transition-colors cursor-pointer"
+              >
                 <UilTimes size="22" />
-              </button>
+              </motion.button>
               <img src={activeLightboxImage} alt="Preview" className="w-full h-auto max-h-[85vh] object-contain rounded-2xl" />
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

@@ -1,5 +1,6 @@
 import { BrowserRouter as Router } from 'react-router-dom';
 import React, { useState, useEffect } from 'react';
+import { MotionConfig } from 'motion/react';
 import { onAuthStateChanged, User as FirebaseUser, signInWithPopup, signInWithRedirect, signInAnonymously } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { Toaster, toast } from 'sonner';
@@ -179,26 +180,31 @@ export default function App() {
   }
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading, login, logout }}>
-      <Router>
-        <div className="min-h-screen bg-white font-sans text-island-volcanic selection:bg-island-emerald/20">
-          <AppRoutes role={role} setRole={setRole} isMobile={isMobile} />
-        </div>
-        <Toaster
-          position="top-center"
-          toastOptions={{
-            style: {
-              background: '#0a2a1a',
-              color: '#fff',
-              border: '1px solid rgba(16,185,129,0.2)',
-              borderRadius: '1.5rem',
-              padding: '16px 24px',
-              fontSize: '14px',
-              fontWeight: 600,
-            },
-          }}
-        />
-      </Router>
-    </AuthContext.Provider>
+    <MotionConfig reducedMotion="user">
+      <AuthContext.Provider value={{ user, profile, loading, login, logout }}>
+        <Router>
+          <div className="min-h-screen bg-white font-sans text-island-volcanic selection:bg-island-emerald/20">
+            <AppRoutes role={role} setRole={setRole} isMobile={isMobile} />
+          </div>
+          <Toaster
+            position="top-center"
+            toastOptions={{
+              style: {
+                background: 'rgba(20, 19, 17, 0.92)',
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)',
+                color: '#FAF8F4',
+                border: '1px solid rgba(255,255,255,0.14)',
+                borderRadius: '9999px',
+                padding: '12px 20px',
+                fontSize: '13px',
+                fontWeight: 600,
+                boxShadow: '0 16px 40px -10px rgba(0, 0, 0, 0.35)',
+              },
+            }}
+          />
+        </Router>
+      </AuthContext.Provider>
+    </MotionConfig>
   );
 }

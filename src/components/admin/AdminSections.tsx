@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
+import { SPRING_TAB, SPRING_SNAPPY, TAP_SCALE } from '../../lib/motion';
 import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, getDoc, updateDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { toast } from 'sonner';
@@ -66,9 +68,9 @@ export function AnalyticsSection({ bookings }: { bookings: any[] }) {
           { label: 'Avg Booking Value', value: `₱${adr.toLocaleString()}`, sub: `${pending} pending review`, color: 'text-[#8b7355]' },
           { label: 'Cancellation Rate', value: `${cancelRate}%`, sub: `${cancelled} of ${bookings.length} total`, color: cancelRate > 20 ? 'text-red-600' : 'text-gray-900' },
         ].map(s => (
-          <div key={s.label} className="bg-white rounded-xl border border-gray-200 p-5">
+          <div key={s.label} className="apple-card bg-white rounded-xl border border-gray-200 p-5">
             <p className="text-xs text-gray-500 font-semibold mb-1.5">{s.label}</p>
-            <p className={`text-2xl font-bold ${s.color}`}>{s.value}</p>
+            <p className={`text-2xl font-bold tabular-price ${s.color}`}>{s.value}</p>
             <p className="text-[11px] text-gray-400 mt-1">{s.sub}</p>
           </div>
         ))}
@@ -338,17 +340,27 @@ export function RoomsSection({
                 { id: 'all', label: 'All' },
                 { id: 'rooms', label: 'Rooms' },
                 { id: 'events', label: 'Venue' },
-              ] as const).map(tab => (
-                <button
-                  key={tab.id}
-                  onClick={() => setCalendarFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-all ${
-                    calendarFilter === tab.id ? 'bg-white text-gray-900 shadow-xs' : 'text-gray-600 hover:text-gray-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+              ] as const).map(tab => {
+                const isTabActive = calendarFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setCalendarFilter(tab.id)}
+                    className={`relative px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                      isTabActive ? 'text-gray-900' : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    {isTabActive && (
+                      <motion.span
+                        layoutId="rooms-calendar-filter"
+                        transition={SPRING_TAB}
+                        className="absolute inset-0 rounded-md bg-white shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -385,14 +397,17 @@ export function RoomsSection({
                   : 'text-gray-400';
 
               return (
-                <button
+                <motion.button
                   key={key}
+                  whileHover={{ y: -1.5 }}
+                  whileTap={TAP_SCALE}
+                  transition={SPRING_SNAPPY}
                   onClick={() => setSelectedDate(key)}
                   title={`${key}: ${occupied}/${st.total} rooms taken${st.events.length ? `, ${st.events.length} venue event(s)` : ''}`}
-                  className={`min-h-[68px] sm:min-h-[76px] p-1.5 sm:p-2 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                  className={`min-h-[68px] sm:min-h-[76px] p-1.5 sm:p-2 rounded-xl border text-left transition-colors cursor-pointer flex flex-col justify-between ${
                     isSel
                       ? 'border-slate-900 bg-slate-50 ring-2 ring-slate-900/15 shadow-xs'
-                      : 'border-gray-100 bg-white hover:border-gray-300 hover:bg-gray-50/70'
+                      : 'border-gray-100 bg-white hover:border-gray-300 hover:bg-gray-50/70 hover:shadow-xs'
                   }`}
                 >
                   <div className="flex items-center justify-between w-full">
@@ -422,7 +437,7 @@ export function RoomsSection({
                       </div>
                     )}
                   </div>
-                </button>
+                </motion.button>
               );
             })}
           </div>
